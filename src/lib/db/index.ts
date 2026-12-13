@@ -4,7 +4,7 @@ import postgres from 'postgres';
 import * as schema from './schema';
 
 function createClient() {
-  const url = process.env.DATABASE_URL;
+  const url = process.env.DATABASE_URL || process.env.POSTGRES_URL;
   if (!url) throw new Error('DATABASE_URL manquant : voir .env.example');
   return postgres(url, {
     // Compatible avec les poolers (PgBouncer, Neon, Supabase) en mode transaction.

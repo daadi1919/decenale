@@ -57,7 +57,7 @@ Site Next.js d’un courtier en assurance décennale et RC professionnelle pour 
 
 ## Installation locale
 
-Prérequis : Node.js 22 ou plus et un PostgreSQL accessible.
+Prérequis : Node.js 24 (LTS, comme en production) et un PostgreSQL accessible.
 
 ```bash
 npm install
@@ -101,7 +101,8 @@ Voir `.env.example`, qui est commenté. Résumé :
 2. **Base de données** : ajouter Neon (ou un autre Postgres) depuis la Marketplace Vercel. `DATABASE_URL` est alors injectée. Prévoir une base, ou une branche Neon, distincte pour les déploiements de prévisualisation.
 3. **Médias** : onglet *Storage*, créer un Blob Store et le relier au projet. Cela ajoute `BLOB_READ_WRITE_TOKEN`. Le système de fichiers de Vercel n’est jamais utilisé pour stocker des données.
 4. Ajouter `AUTH_SECRET`, `NEXT_PUBLIC_SITE_URL`, `CRON_SECRET`, `ADMIN_EMAIL` et `ADMIN_PASSWORD`. Ajouter aussi les variables Resend si besoin.
-5. Déployer. `vercel.json` lance `npm run vercel-build`, qui enchaîne **migrations, seed puis `next build`**.
+5. Déployer. `vercel.json` lance `npm run vercel-build` (`scripts/deploy-db.ts` puis `next build`). En **production** seulement, les migrations en attente sont appliquées (jamais de suppression) puis le seed, qui n’ajoute que ce qui manque : un redéploiement ne réinitialise aucune donnée. Les préversions ne modifient pas le schéma. Pour des préversions qui écrivent dans une base séparée, connecter une branche Neon dédiée à l’environnement *Preview*.
+   Les migrations utilisent `DATABASE_URL_UNPOOLED` (connexion directe Neon) si elle existe, le site utilise `DATABASE_URL` (poolée).
 6. Le cron défini dans `vercel.json` appelle `/api/cron/retention` chaque nuit à 3 h 30 (UTC). Vercel envoie `CRON_SECRET` dans l’en-tête `Authorization`. Les Cron Jobs restent pris en charge, mais Vercel recommande désormais *Vercel Schedules* pour les nouvelles tâches planifiées : la migration se fera sans changer la route.
 7. Après le premier déploiement :
    - se connecter à `/admin` et changer le mot de passe dans *Mon compte* ;
