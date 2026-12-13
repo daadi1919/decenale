@@ -1,0 +1,18 @@
+M. DÉCENNALE : version de test 11
+
+TESTER
+1. Extraire l'archive, puis double-cliquer sur le fichier .html (Chrome, Edge ou Safari).
+2. Il faut Internet pour la recherche SIREN.
+3. Rien n'est envoyé. Seul le numéro SIREN part vers l'annuaire public des entreprises.
+   Utilisez des coordonnées fictives.
+
+DONNER SON AVIS
+Lien "Commenter" en haut de page > Ajouter > Télécharger, puis renvoyer le fichier .txt.
+
+PROPOSER UNE AMÉLIORATION DIRECTEMENT
+Ouvrir le .html avec un éditeur de texte (les repères sont en haut du fichier).
+Enregistrer sous un nouveau nom et indiquer ce qui a changé.
+
+À SAVOIR
+Document de travail, à ne pas diffuser ni mettre en ligne.
+Les mentions soulignées en pointillés restent à compléter ou à confirmer.
