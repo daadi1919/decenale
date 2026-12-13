@@ -4,7 +4,6 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNod
 import { captureStepIndex, type FormField, type PublicFormDefinition } from '@/lib/forms/types';
 import { flattenErrors, isFieldRequired, stepSchema } from '@/lib/forms/validation';
 import { formatSiren, isValidSirenOrSiret, onlyDigits } from '@/lib/forms/siren';
-import { MascotBody } from '@/components/site/Mascot';
 
 type Values = Record<string, unknown>;
 type LookupMode = 'idle' | 'loading' | 'found' | 'manual';
@@ -367,21 +366,25 @@ export function QuoteForm({ form, trades, products, lookupEnabled, lookupNotice,
     ].filter(([, v]) => v);
     return (
       <div ref={rootRef} id={anchorId} className={`scroll-mt-24 text-center ${className}`} role="status">
-        <MascotBody width={120} className="mx-auto mb-2" />
-        <h2 ref={legendRef as unknown as React.Ref<HTMLHeadingElement>} tabIndex={-1} className="text-2xl font-black outline-none">
+        <span aria-hidden="true" className="mx-auto mb-4 grid size-14 place-items-center rounded-full bg-(--s-ok) text-white">
+          <svg viewBox="0 0 24 24" className="size-7" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M5 12.5l4.5 4.5L19 7.5" />
+          </svg>
+        </span>
+        <h2 ref={legendRef as unknown as React.Ref<HTMLHeadingElement>} tabIndex={-1} className="text-[1.6rem] leading-tight font-extrabold outline-none">
           {form.successTitle}
         </h2>
-        {form.successMessage && <p className="mt-2 text-muted">{form.successMessage}</p>}
+        {form.successMessage && <p className="mx-auto mt-2 max-w-[44ch] text-(--s-muted)">{form.successMessage}</p>}
         {reference && (
-          <p className="mt-3 text-sm">
-            Votre référence : <strong className="font-mono text-navy">{reference}</strong>
+          <p className="mt-4 text-[0.95rem]">
+            Votre référence : <strong className="font-bold tracking-wide text-(--s-ink) tabular-nums">{reference}</strong>
           </p>
         )}
         {recap.length > 0 && (
-          <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 rounded-[14px] bg-mist p-4 text-left text-sm">
+          <dl className="mt-5 grid grid-cols-[auto_1fr] gap-x-5 gap-y-2 rounded-md border border-(--s-line) bg-(--s-stone-2) p-4 text-left text-[0.95rem]">
             {recap.map(([k, v]) => (
               <div key={k} className="contents">
-                <dt className="text-muted">{k}</dt>
+                <dt className="text-(--s-muted)">{k}</dt>
                 <dd className="font-semibold break-words">{v}</dd>
               </div>
             ))}
@@ -399,12 +402,12 @@ export function QuoteForm({ form, trades, products, lookupEnabled, lookupNotice,
     <div ref={rootRef} id={anchorId} className={`scroll-mt-24 ${className}`}>
       <form onSubmit={onSubmit} noValidate aria-busy={sending}>
         {visibleSteps && (
-          <ol className="mb-6 grid list-none gap-2 p-0 text-[0.82rem] text-muted" style={{ gridTemplateColumns: `repeat(${form.steps.length}, minmax(0,1fr))` }}>
+          <ol className="mb-6 grid list-none gap-1.5 p-0 text-[0.85rem] text-(--s-muted)" style={{ gridTemplateColumns: `repeat(${form.steps.length}, minmax(0,1fr))` }}>
             {form.steps.map((s, i) => (
               <li
                 key={s.id}
                 aria-current={i === stepIndex ? 'step' : undefined}
-                className={`rounded-[3px] border-t-[5px] pt-2 ${i <= stepIndex ? 'border-brand font-bold text-navy' : 'border-line'}`}
+                className={`border-t-4 pt-2 ${i < stepIndex ? 'border-(--s-ink) text-(--s-ink)' : i === stepIndex ? 'border-(--s-signal) font-bold text-(--s-ink)' : 'border-(--s-line)'}`}
               >
                 <span className="sr-only">Étape {i + 1} sur {form.steps.length} : </span>
                 {s.title}
@@ -422,14 +425,14 @@ export function QuoteForm({ form, trades, products, lookupEnabled, lookupNotice,
         </div>
 
         <fieldset className="m-0 min-w-0 border-0 p-0">
-          <legend ref={legendRef} tabIndex={-1} className="mb-1 p-0 font-display text-[1.45rem] font-black text-navy outline-none">
+          <legend ref={legendRef} tabIndex={-1} className="mb-1 p-0 text-[1.45rem] leading-tight font-extrabold text-(--s-ink) outline-none">
             {step.legend}
           </legend>
           {step.intro && (
-            <p className={isComplement ? 'mt-2 rounded-[14px] bg-sky px-3.5 py-3 font-semibold text-navy' : 'text-muted'}>{step.intro}</p>
+            <p className={isComplement ? 'mt-3 border-l-4 border-(--s-ok) bg-(--s-stone-2) px-4 py-3 font-semibold text-(--s-ink)' : 'mt-1 text-(--s-muted)'}>{step.intro}</p>
           )}
 
-          <div className="grid grid-cols-2 gap-x-3.5">
+          <div className="grid grid-cols-2 gap-x-4">
             {step.fields.map((f) => {
               if (hideCompany && f.autofill && COMPANY_AUTOFILL.has(f.autofill)) return null;
               return (
@@ -448,33 +451,33 @@ export function QuoteForm({ form, trades, products, lookupEnabled, lookupNotice,
                   {f.type === 'siren' && lookupActive && (
                     <>
                       {lookup.message && (
-                        <p role="status" className={`mt-2.5 text-[0.92rem] ${lookup.mode === 'found' ? 'font-semibold text-ok' : 'text-muted'}`}>
+                        <p role="status" className={`mt-2.5 text-[0.95rem] ${lookup.mode === 'found' ? 'font-semibold text-(--s-ok)' : 'text-(--s-muted)'}`}>
                           {lookup.message}
                         </p>
                       )}
                       {lookup.mode === 'found' && (
-                        <div className="mt-3.5 animate-enter rounded-[14px] border border-l-4 border-line border-l-navy px-4 py-3.5">
-                          <b className="block text-[1.05rem] text-navy">
+                        <div className="mt-3.5 rounded-md border border-(--s-line) border-l-4 border-l-(--s-ink) bg-(--s-stone-2) px-4 py-3.5">
+                          <b className="block text-[1.05rem] text-(--s-ink)">
                             {[values.companyName, values.legalForm].filter(Boolean).map(String).join(', ') || lookup.company?.name}
                           </b>
-                          <div className="mb-1.5 text-[0.95rem] text-muted">
+                          <div className="mb-1.5 text-[0.95rem] text-(--s-muted)">
                             {[lookup.company?.address, lookup.company?.creationDate && `Créée le ${lookup.company.creationDate.split('-').reverse().join('/')}`]
                               .filter(Boolean)
                               .join('. ')}
                           </div>
-                          <button type="button" className="link cursor-pointer" onClick={() => setLookup((l) => ({ ...l, mode: 'manual' }))}>
+                          <button type="button" className="s-link min-h-11" onClick={() => setLookup((l) => ({ ...l, mode: 'manual' }))}>
                             Modifier
                           </button>
                         </div>
                       )}
                       {f.allowNone && lookup.mode !== 'manual' && (
-                        <p className="mt-3 text-[0.85rem] text-muted">
-                          <button type="button" className="link cursor-pointer" onClick={() => noNumber(f)}>
+                        <p className="mt-2 text-[0.95rem]">
+                          <button type="button" className="s-link min-h-11 text-left" onClick={() => noNumber(f)}>
                             Entreprise en création ou pas de numéro
                           </button>
                         </p>
                       )}
-                      {lookupNotice && <div className="mt-2 text-[0.78rem] text-muted">{lookupNotice}</div>}
+                      {lookupNotice && <div className="mt-1">{lookupNotice}</div>}
                     </>
                   )}
                 </div>
@@ -483,29 +486,30 @@ export function QuoteForm({ form, trades, products, lookupEnabled, lookupNotice,
           </div>
 
           {banner && (
-            <p role="alert" className="mt-4 rounded-[12px] bg-red-50 px-3.5 py-2.5 text-sm font-semibold text-err">
+            <p role="alert" className="mt-4 rounded-md border border-(--s-err) bg-[#fdf1f0] px-4 py-3 text-[0.95rem] font-semibold text-(--s-err)">
               {banner}
             </p>
           )}
 
-          <div className="mt-6 flex flex-wrap gap-2.5">
+          <div className="mt-6 flex flex-wrap gap-3">
             {stepIndex > 0 && stepIndex <= capture && (
-              <button type="button" className="btn-secondary" onClick={() => goTo(stepIndex - 1)}>
+              <button type="button" className="s-btn s-btn--ghost" onClick={() => goTo(stepIndex - 1)}>
                 Retour
               </button>
             )}
-            <button type="submit" className="btn flex-1" disabled={sending}>
-              {sending ? 'Envoi…' : buttonLabel}
+            <button type="submit" className="s-btn s-btn--primary flex-1" disabled={sending}>
+              {sending && <span aria-hidden="true" className="s-spinner size-4" />}
+              {sending ? 'Envoi en cours' : buttonLabel}
             </button>
           </div>
           {isComplement && (
-            <p className="mt-3 text-center text-sm">
-              <button type="button" className="link cursor-pointer" onClick={finish}>
+            <p className="mt-3 text-center text-[0.95rem]">
+              <button type="button" className="s-link min-h-11" onClick={finish}>
                 Passer cette étape
               </button>
             </p>
           )}
-          {stepIndex === capture && notice && <div className="mt-4 text-[0.8rem] leading-snug text-muted">{notice}</div>}
+          {stepIndex === capture && notice && <div className="mt-4">{notice}</div>}
         </fieldset>
       </form>
     </div>
@@ -551,16 +555,16 @@ function Field({
   const label = (
     <>
       {f.label}
-      {!required && f.type !== 'consent' && <span className="font-normal text-muted"> (facultatif)</span>}
+      {!required && f.type !== 'consent' && <span className="font-normal text-(--s-muted)"> (facultatif)</span>}
     </>
   );
   const help = f.help ? (
-    <span id={helpId} className="mt-1 block text-[0.82rem] text-muted">
+    <span id={helpId} className="mt-1.5 block text-[0.875rem] text-(--s-muted)">
       {f.help}
     </span>
   ) : null;
   const err = error ? (
-    <span id={errId} className="field-error">
+    <span id={errId} className="s-error">
       {error}
     </span>
   ) : null;
@@ -568,13 +572,13 @@ function Field({
   if (f.type === 'consent') {
     return (
       <div className="mt-4">
-        <label className="flex cursor-pointer items-start gap-2.5 text-[0.9rem] text-muted">
+        <label className="flex cursor-pointer items-start gap-3 text-[0.9rem] leading-snug text-(--s-ink-2)">
           <input
             {...common}
             type="checkbox"
             checked={value === true}
             onChange={(e) => onChange(e.target.checked ? true : undefined)}
-            className="mt-0.5 size-5 flex-none accent-brand"
+            className="mt-0.5 size-5 flex-none accent-[#1f2a30]"
           />
           <span>{f.label}</span>
         </label>
@@ -587,12 +591,12 @@ function Field({
     const opts = f.options ?? [];
     return (
       <div className="mt-4">
-        <span className="mb-1.5 block text-[0.9rem] font-semibold" id={`${id}-label`}>
+        <span className="s-label" id={`${id}-label`}>
           {label}
         </span>
-        <div role="radiogroup" aria-labelledby={`${id}-label`} aria-describedby={describedBy} className="flex flex-wrap gap-1 rounded-[14px] bg-mist p-1">
+        <div role="radiogroup" aria-labelledby={`${id}-label`} aria-describedby={describedBy} className="grid auto-cols-fr grid-flow-col gap-0 overflow-hidden rounded-md border-[1.5px] border-(--s-line-strong)">
           {opts.map((o, i) => (
-            <label key={o} className="min-w-[30%] flex-1 cursor-pointer text-center font-display font-bold">
+            <label key={o} className="cursor-pointer border-l border-(--s-line) text-center font-semibold first:border-l-0">
               <input
                 type="radio"
                 name={id}
@@ -602,7 +606,7 @@ function Field({
                 data-key={i === 0 ? f.key : undefined}
                 className="peer sr-only"
               />
-              <span className="flex min-h-10 items-center justify-center rounded-[11px] px-2 py-1.5 leading-tight text-muted peer-checked:bg-brand peer-checked:text-white peer-focus-visible:outline-3 peer-focus-visible:outline-[#6ea8e0]">
+              <span className="flex min-h-12 items-center justify-center px-2 py-2 leading-tight text-(--s-ink-2) hover:bg-(--s-stone-2) peer-checked:bg-(--s-ink) peer-checked:text-white peer-focus-visible:outline-3 peer-focus-visible:-outline-offset-4 peer-focus-visible:outline-(--s-signal)">
                 {o}
               </span>
             </label>
@@ -619,7 +623,7 @@ function Field({
     const selected = Array.isArray(value) ? (value as string[]) : [];
     return (
       <fieldset className="mt-4 min-w-0 border-0 p-0" aria-describedby={describedBy}>
-        <legend className="mb-1.5 p-0 text-[0.9rem] font-semibold">{label}</legend>
+        <legend className="s-label p-0">{label}</legend>
         {help}
         <div className="mt-1.5 flex flex-wrap gap-2">
           {opts.map((o, i) => (
@@ -631,7 +635,7 @@ function Field({
                 data-key={i === 0 ? f.key : undefined}
                 onChange={(e) => onChange(e.target.checked ? [...selected, o] : selected.filter((x) => x !== o))}
               />
-              <span className="inline-block rounded-full border-2 border-line bg-white px-3.5 py-1.5 text-sm font-semibold text-navy peer-checked:border-brand peer-checked:bg-sky peer-focus-visible:outline-3 peer-focus-visible:outline-[#6ea8e0]">
+              <span className="inline-flex min-h-11 items-center gap-1.5 rounded-md border-[1.5px] border-(--s-line-strong) bg-white px-3.5 py-1.5 text-[0.95rem] font-semibold text-(--s-ink) hover:border-(--s-ink) peer-checked:border-(--s-ink) peer-checked:bg-(--s-ink) peer-checked:text-white peer-focus-visible:outline-3 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-(--s-signal)">
                 {o}
               </span>
             </label>
@@ -655,13 +659,13 @@ function Field({
               placeholder={f.placeholder}
               value={str}
               onChange={(e) => onSiren(e.target.value)}
-              className="field-input min-h-16 pr-14 text-[1.5rem] font-semibold tracking-[0.04em] tabular-nums"
+              className="s-input min-h-16 pr-14 text-[1.45rem] font-semibold tracking-[0.06em] tabular-nums"
             />
             {lookupMode === 'loading' && (
-              <span aria-hidden="true" className="absolute top-1/2 right-[18px] -mt-3 size-6 animate-spin rounded-full border-[3px] border-line border-t-navy" />
+              <span aria-hidden="true" className="s-spinner absolute top-1/2 right-[18px] -mt-3 size-6" />
             )}
             {lookupMode === 'found' && (
-              <span aria-hidden="true" className="absolute top-1/2 right-[18px] -mt-3 grid size-6 place-items-center rounded-full bg-ok text-white">
+              <span aria-hidden="true" className="absolute top-1/2 right-[18px] -mt-3 grid size-6 place-items-center rounded-full bg-(--s-ok) text-white">
                 <svg viewBox="0 0 16 16" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="2.5">
                   <path d="M3 8.5l3 3 7-7" strokeLinecap="round" strokeLinejoin="round" />
                 </svg>
@@ -674,7 +678,7 @@ function Field({
       case 'product': {
         const opts = f.type === 'trade' ? [...trades, ...(f.options ?? [])] : f.type === 'product' ? [...products, ...(f.options ?? [])] : (f.options ?? []);
         return (
-          <select {...common} value={str} onChange={(e) => onChange(e.target.value)} className="field-input">
+          <select {...common} value={str} onChange={(e) => onChange(e.target.value)} className="s-input">
             <option value="">Choisissez</option>
             {opts.map((o) => (
               <option key={o} value={o}>
@@ -685,12 +689,12 @@ function Field({
         );
       }
       case 'textarea':
-        return <textarea {...common} rows={4} maxLength={3000} placeholder={f.placeholder} value={str} onChange={(e) => onChange(e.target.value)} className="field-input" />;
+        return <textarea {...common} rows={4} maxLength={3000} placeholder={f.placeholder} value={str} onChange={(e) => onChange(e.target.value)} className="s-input" />;
       case 'money':
         return (
           <div className="relative">
-            <input {...common} type="number" inputMode="numeric" min={f.min ?? 0} step="1" placeholder={f.placeholder} value={str} onChange={(e) => onChange(e.target.value)} className="field-input pr-9" />
-            <span aria-hidden="true" className="absolute top-3 right-3.5 text-muted">€</span>
+            <input {...common} type="number" inputMode="numeric" min={f.min ?? 0} step="1" placeholder={f.placeholder} value={str} onChange={(e) => onChange(e.target.value)} className="s-input pr-9" />
+            <span aria-hidden="true" className="absolute top-1/2 right-3.5 -translate-y-1/2 text-(--s-muted)">€</span>
           </div>
         );
       default: {
@@ -710,7 +714,7 @@ function Field({
             placeholder={f.placeholder}
             value={str}
             onChange={(e) => onChange(e.target.value)}
-            className="field-input"
+            className="s-input"
           />
         );
       }
@@ -719,7 +723,7 @@ function Field({
 
   return (
     <div>
-      <label htmlFor={id} className="field-label">
+      <label htmlFor={id} className="s-label">
         {label}
       </label>
       {control}

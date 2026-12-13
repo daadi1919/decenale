@@ -1,26 +1,27 @@
 import Link from 'next/link';
 import type { Settings } from '@/lib/settings/definitions';
-import { MascotFace } from './Mascot';
 import { SafeImage } from './SafeImage';
 
-export function Logo({ settings, idSuffix = 'h' }: { settings: Settings; idSuffix?: string }) {
+/**
+ * Logo du front-office : image administrée si elle existe, sinon le nom du site
+ * précédé d'un pictogramme (toiture posée sur une ligne de fondation).
+ */
+export function Logo({ settings, tone = 'dark' }: { settings: Settings; tone?: 'dark' | 'light' }) {
   const name = settings.site.name || 'Accueil';
-  const [first, ...rest] = name.split(' ');
+  const ink = tone === 'light' ? '#ffffff' : 'var(--s-ink)';
   return (
-    <Link href="/" className="flex items-center gap-2.5 font-display text-[1.25rem] font-semibold text-navy sm:text-[1.45rem]" aria-label={`${name}, accueil`}>
+    <Link href="/" className="flex min-h-11 items-center gap-2.5" aria-label={`${name}, accueil`}>
       {settings.site.logo ? (
-        <SafeImage src={settings.site.logo} alt="" width={46} height={46} className="h-[46px] w-auto" priority />
-      ) : settings.site.showMascotLogo ? (
-        <MascotFace size={46} id={`mascot-${idSuffix}`} />
-      ) : null}
-      <span aria-hidden="true">
-        {rest.length ? (
-          <>
-            {first}&nbsp;<b className="font-black text-brand">{rest.join(' ')}</b>
-          </>
-        ) : (
-          <b className="font-black text-brand">{name}</b>
-        )}
+        <SafeImage src={settings.site.logo} alt="" width={40} height={40} className="h-10 w-auto" priority />
+      ) : (
+        <svg viewBox="0 0 40 40" className="size-9 flex-none sm:size-10" aria-hidden="true">
+          <rect width="40" height="40" rx="6" fill={tone === 'light' ? 'rgb(255 255 255 / 0.08)' : 'var(--s-ink)'} />
+          <path d="M9 21.5 20 12l11 9.5" fill="none" stroke="var(--s-signal)" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M13 28.5h14" stroke="#fff" strokeWidth="3.2" strokeLinecap="round" />
+        </svg>
+      )}
+      <span aria-hidden="true" className="text-[1.1rem] leading-none font-extrabold tracking-[-0.02em] whitespace-nowrap sm:text-[1.3rem]" style={{ color: ink }}>
+        {name}
       </span>
     </Link>
   );

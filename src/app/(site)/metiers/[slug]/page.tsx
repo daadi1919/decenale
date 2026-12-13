@@ -5,11 +5,11 @@ import { redirectOrNotFound } from '@/lib/content/redirects';
 import { buildMetadata } from '@/lib/seo/metadata';
 import { serviceJsonLd } from '@/lib/seo/jsonld';
 import { Sections } from '@/components/site/blocks/Sections';
-import { Breadcrumbs } from '@/components/site/Breadcrumbs';
+import { PageHeader } from '@/components/site/ui/PageHeader';
+import { tradePhoto } from '@/components/site/ui/photos';
 import { JsonLd } from '@/components/site/JsonLd';
 import { Markdown } from '@/components/site/Markdown';
 import { QuoteLink } from '@/components/forms/QuoteLink';
-import { MascotBody } from '@/components/site/Mascot';
 
 export const revalidate = 3600;
 export const generateStaticParams = async () => [];
@@ -35,47 +35,52 @@ export default async function TradePage(props: PageProps<'/metiers/[slug]'>) {
   const related = catalog.trades.filter((x) => x.categoryId === t.categoryId && x.slug !== t.slug).slice(0, 6);
   return (
     <>
-      <section className="rounded-b-[28px] bg-sky sm:rounded-b-[40px]">
-        <div className="container-site grid items-end gap-8 py-8 sm:py-12 md:grid-cols-[1fr_auto]">
+      <PageHeader
+        crumbs={[{ name: 'Accueil', path: '/' }, { name: 'Métiers', path: '/metiers' }, { name: t.name, path: `/metiers/${slug}` }]}
+        kicker={category?.name}
+        title={`Assurance ${t.name.toLowerCase()}`}
+        intro={t.shortDescription}
+        image={t.image}
+        fallback={tradePhoto(slug)}
+        actions={
+          <>
+            <QuoteLink trade={t.name} className="s-btn s-btn--primary">Devis {t.name.toLowerCase()}</QuoteLink>
+            <button type="button" data-open-callback="" className="s-btn s-btn--light">Être rappelé</button>
+          </>
+        }
+      />
+      <section className="s-section">
+        <div className="s-container grid gap-12 lg:grid-cols-[minmax(0,1fr)_300px] lg:gap-20">
           <div>
-            <Breadcrumbs items={[{ name: 'Accueil', path: '/' }, { name: 'Métiers', path: '/metiers' }, { name: t.name, path: `/metiers/${slug}` }]} />
-            {category && <p className="mt-4 font-display text-sm font-extrabold tracking-wide text-brand uppercase">{category.name}</p>}
-            <h1 className="mt-1 text-[clamp(2rem,4.3vw,3.2rem)] leading-[1.1] font-black">Assurance {t.name.toLowerCase()}</h1>
-            <p className="mt-4 max-w-[60ch] text-[1.1rem]">{t.shortDescription}</p>
-            <div className="mt-7 flex flex-wrap gap-3">
-              <QuoteLink trade={t.name} className="btn">Devis {t.name.toLowerCase()}</QuoteLink>
-              <button type="button" data-open-callback="" className="btn-secondary">Être rappelé</button>
-            </div>
+            <Markdown settings={settings}>{t.content}</Markdown>
           </div>
-          <MascotBody width={170} className="hidden md:block" />
+          <aside className="grid content-start gap-10 lg:sticky lg:top-28 lg:self-start">
+            {products.length > 0 && (
+              <nav aria-labelledby="aside-offres">
+                <h2 id="aside-offres" className="border-b-2 border-(--s-ink) pb-2 text-[1.05rem] font-bold">Les assurances</h2>
+                <ul>
+                  {products.map((p) => (
+                    <li key={p.slug} className="border-b border-(--s-line)">
+                      <Link className="flex min-h-12 items-center font-semibold text-(--s-ink) underline-offset-4 hover:underline" href={`/assurance/${p.slug}`}>{p.name}</Link>
+                    </li>
+                  ))}
+                </ul>
+              </nav>
+            )}
+            {related.length > 0 && (
+              <nav aria-labelledby="aside-metiers">
+                <h2 id="aside-metiers" className="border-b-2 border-(--s-ink) pb-2 text-[1.05rem] font-bold">Métiers proches</h2>
+                <ul>
+                  {related.map((r) => (
+                    <li key={r.slug} className="border-b border-(--s-line)">
+                      <Link className="flex min-h-12 items-center font-semibold text-(--s-ink) underline-offset-4 hover:underline" href={`/metiers/${r.slug}`}>{r.name}</Link>
+                    </li>
+                  ))}
+                </ul>
+              </nav>
+            )}
+          </aside>
         </div>
-      </section>
-      <section className="container-site grid gap-10 py-12 sm:py-16 lg:grid-cols-[minmax(0,1fr)_320px]">
-        <div className="max-w-[72ch]">
-          <Markdown settings={settings}>{t.content}</Markdown>
-        </div>
-        <aside className="grid content-start gap-4">
-          {products.length > 0 && (
-            <div className="rounded-[22px] bg-mist p-5">
-              <h2 className="text-lg font-extrabold">Les assurances</h2>
-              <ul className="mt-2 grid gap-1.5">
-                {products.map((p) => (
-                  <li key={p.slug}><Link className="link" href={`/assurance/${p.slug}`}>{p.name}</Link></li>
-                ))}
-              </ul>
-            </div>
-          )}
-          {related.length > 0 && (
-            <div className="rounded-[22px] bg-mist p-5">
-              <h2 className="text-lg font-extrabold">Métiers proches</h2>
-              <ul className="mt-2 grid gap-1.5">
-                {related.map((r) => (
-                  <li key={r.slug}><Link className="link" href={`/metiers/${r.slug}`}>{r.name}</Link></li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </aside>
       </section>
       <Sections sections={t.sections} settings={settings} />
       <JsonLd data={serviceJsonLd(settings, { name: `Assurance ${t.name.toLowerCase()}`, description: t.shortDescription, path: `/metiers/${slug}` })} />

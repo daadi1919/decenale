@@ -74,20 +74,20 @@ export function CookieConsent({ provider, ga4Id, plausibleDomain, text }: { prov
 
   if (!open) return null;
   return (
-    <div role="dialog" aria-modal="false" aria-labelledby="consent-title" className="fixed inset-x-3 bottom-3 z-50 mx-auto max-w-xl rounded-[22px] bg-white p-5 shadow-card sm:bottom-5">
-      <h2 id="consent-title" className="text-lg font-black">Cookies</h2>
+    <div role="dialog" aria-modal="false" aria-labelledby="consent-title" className="s-panel fixed inset-x-3 bottom-3 z-50 mx-auto max-w-xl border border-(--s-line) p-5 sm:bottom-5">
+      <h2 id="consent-title" className="text-lg font-bold">Cookies</h2>
       {enabled ? (
         <>
-          <p className="mt-1 text-sm text-muted">{text}</p>
+          <p className="mt-1 text-sm text-(--s-muted)">{text}</p>
           <div className="mt-4 flex flex-wrap gap-2">
-            <button type="button" className="btn-secondary btn-sm flex-1" onClick={() => decide('denied')}>Refuser</button>
-            <button type="button" className="btn btn-sm flex-1" onClick={() => decide('granted')}>Accepter</button>
+            <button type="button" className="s-btn s-btn--ghost s-btn--sm flex-1" onClick={() => decide('denied')}>Refuser</button>
+            <button type="button" className="s-btn s-btn--primary s-btn--sm flex-1" onClick={() => decide('granted')}>Accepter</button>
           </div>
         </>
       ) : (
         <>
-          <p className="mt-1 text-sm text-muted">Ce site n’utilise que des cookies nécessaires à son fonctionnement : aucun choix n’est requis.</p>
-          <button type="button" className="btn btn-sm mt-4" onClick={() => setOpen(false)}>Fermer</button>
+          <p className="mt-1 text-sm text-(--s-muted)">Ce site n’utilise que des cookies nécessaires à son fonctionnement : aucun choix n’est requis.</p>
+          <button type="button" className="s-btn s-btn--primary s-btn--sm mt-4" onClick={() => setOpen(false)}>Fermer</button>
         </>
       )}
     </div>

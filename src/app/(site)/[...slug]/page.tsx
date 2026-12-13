@@ -33,9 +33,9 @@ export default async function CmsPage(props: PageProps<'/[...slug]'>) {
   return (
     <>
       {!hasHero && (
-        <section className="rounded-b-[28px] bg-sky sm:rounded-b-[40px]">
-          <div className="container-site py-10 sm:py-14">
-            <h1 className="text-[clamp(2rem,4.3vw,3rem)] leading-[1.1] font-black">{page.title}</h1>
+        <section className="s-hero">
+          <div className="s-container py-12 lg:py-16">
+            <h1 className="s-h1 max-w-[46rem]">{page.title}</h1>
           </div>
         </section>
       )}

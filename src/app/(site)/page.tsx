@@ -20,9 +20,9 @@ export default async function HomePage() {
   const [settings, page] = await Promise.all([getSettings(), getPage('')]);
   if (!page) {
     return (
-      <div className="container-site py-20">
+      <div className="s-container py-20">
         <h1 className="text-3xl font-black">Site en cours de configuration</h1>
-        <p className="mt-2 text-muted">Publiez la page d’accueil depuis l’administration.</p>
+        <p className="mt-2 text-(--s-muted)">Publiez la page d’accueil depuis l’administration.</p>
       </div>
     );
   }

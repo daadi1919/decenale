@@ -11,7 +11,7 @@ import type { Settings } from '@/lib/settings/definitions';
 export function Markdown({
   children,
   settings,
-  className = 'prose prose-slate max-w-none prose-headings:font-display prose-headings:text-navy prose-a:text-brand-dark',
+  className = 's-prose',
 }: {
   children: string;
   settings?: Settings;
@@ -54,7 +54,7 @@ export function Emphasis({ text }: { text: string }) {
     <>
       {parts.map((p, i) =>
         i % 2 === 1 ? (
-          <strong key={i} className="font-bold text-brand">
+          <strong key={i} className="font-bold text-inherit underline decoration-(--s-signal) decoration-[3px] underline-offset-[6px]">
             {p}
           </strong>
         ) : (
