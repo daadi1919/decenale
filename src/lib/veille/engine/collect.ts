@@ -35,6 +35,7 @@ interface CollectProgress extends Record<string, unknown> {
 }
 
 const LOOKUP_ORDER = ['insee-sirene', 'recherche-entreprises', 'inpi-rne'];
+const NO_LOOKUP_NOTE = 'Aucune source de consultation par SIREN activée : les annonces sans code NAF (BODACC, différentiel RNE) ne peuvent pas être rapprochées des codes surveillés.';
 const day = (d: Date) => d.toISOString().slice(0, 10);
 
 /** Fenêtre de collecte : jamais de valeur par défaut, la campagne doit la préciser. */
@@ -95,14 +96,14 @@ async function processRecord(ctx: Ctx, rc: ResolvedCampaign, rec: CompanyRecord,
   const stored = await storeRecord(ctx, rec, { sourceKey: src.key, ...window });
   if (!match.ok) return;
   stats.matched++;
-  if (stored.isNew) stats.newCompanies++;
+  if (!existing) stats.newCompanies++;
   await linkCompanyCampaign(ctx, stored.company.id, campaign.id);
   const [fresh] = await ctx.db.select().from(veilleCompanies).where(eq(veilleCompanies.id, stored.company.id));
   const score = await rescore(ctx, fresh!);
   for (const ev of stored.events) {
     const saved = await saveEvent(ctx, stored.company.id, src.key, ev);
     if (saved.isNew) stats.events++;
-    if (!campaign.eventTypes.includes(ev.type)) continue;
+    if (campaign.eventTypes.length && !campaign.eventTypes.includes(ev.type)) continue;
     await linkEventCampaign(ctx, saved.id, campaign.id);
     if (saved.isNew && shouldCreateOpportunity(campaign.criteria.opportunityMode, score, ev.type, campaign.eventTypes)) {
       if (await createOpportunity(ctx, { company: fresh!, eventId: saved.id, campaign, score })) stats.opportunities++;
@@ -139,7 +140,14 @@ export async function runCollect(ctx: Ctx, job: VeilleJob): Promise<JobOutcome> 
     const win = incremental ? { from: state!.watermark!, to: now.toISOString() } : initialWindow(campaign.criteria, now);
     progress.sources[s.key] = { mode: incremental ? 'incremental' : 'initial', ...win, cursor: null, done: false, pages: 0, fetched: 0 };
   }
-  const lookups = loaded.filter((s) => s.enabled && s.connector.lookup).sort((a, b) => LOOKUP_ORDER.indexOf(a.key) - LOOKUP_ORDER.indexOf(b.key));
+  // Consultation par SIREN (pour les sources sans code NAF, comme le BODACC) : toutes les sources
+  // activées dans « Sources et API » qui la permettent, même si la campagne ne les interroge pas en collecte.
+  const lookups: LoadedSource[] = [];
+  for (const key of LOOKUP_ORDER) {
+    const s = loaded.find((l) => l.key === key) ?? (await loadSource(ctx, key));
+    if (s?.enabled && s.connector.lookup) lookups.push(s);
+  }
+  if (!lookups.length && !progress.notes.includes(NO_LOOKUP_NOTE)) progress.notes.push(NO_LOOKUP_NOTE);
   const margin = Math.min(30000, ctx.settings.technical.sliceSeconds * 250);
 
   for (const s of loaded) {

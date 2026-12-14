@@ -14,7 +14,8 @@ import { ConfigError } from './types';
 
 const BASE = 'https://recherche-entreprises.api.gouv.fr';
 type Obj = Record<string, unknown>;
-const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+/** Valeur publiée, en écartant les marqueurs de non-diffusion (« [NON-DIFFUSIBLE] », « [ND] »). */
+const str = (v: unknown) => (typeof v === 'string' && v.trim() && !/^\[(NON-DIFFUSIBLE|ND)\]$/i.test(v.trim()) ? v.trim() : null);
 
 function base(src: SourceRow) {
   return String(src.config.baseUrl || BASE).replace(/\/+$/, '');
@@ -31,6 +32,9 @@ export function mapRechercheResult(r: Obj): CompanyRecord {
   );
   const enseignes = (siege.liste_enseignes as string[] | null) ?? [];
   const opposition = r.opposition_diffusion_commerciale === true;
+  // Statut de diffusion autre que « O » : unité non diffusible ou partiellement diffusible.
+  const diffusion = typeof r.statut_diffusion === 'string' ? r.statut_diffusion : null;
+  const restricted = diffusion !== null && diffusion !== 'O';
   return {
     siren: String(r.siren),
     fields: {
@@ -71,7 +75,11 @@ export function mapRechercheResult(r: Obj): CompanyRecord {
         ]
       : [],
     people,
-    optOut: opposition ? { reason: 'Opposition à la diffusion commerciale (annuaire des entreprises)' } : null,
+    optOut: opposition
+      ? { reason: 'Opposition à la diffusion commerciale (annuaire des entreprises)' }
+      : restricted
+        ? { reason: `Diffusion restreinte des données (statut_diffusion = ${diffusion})` }
+        : null,
   };
 }
 

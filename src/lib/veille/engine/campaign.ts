@@ -214,7 +214,8 @@ export async function createOpportunity(
 
 /** Décision de création automatique selon le mode de la campagne (pur, testé). */
 export function shouldCreateOpportunity(mode: CampaignCriteria['opportunityMode'], score: ScoreResult, eventType: string, eventTypes: readonly string[]) {
-  if (!eventTypes.includes(eventType)) return false;
+  // Aucun type coché dans la campagne : tous les événements des sources sont retenus.
+  if (eventTypes.length && !eventTypes.includes(eventType)) return false;
   if (mode === 'all_events') return true;
   if (mode === 'qualified') return score.qualified === true;
   return false;

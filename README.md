@@ -13,9 +13,10 @@ Site Next.js d’un courtier en assurance décennale et RC professionnelle pour 
 5. [Déploiement sur Vercel](#déploiement-sur-vercel)
 6. [Architecture](#architecture)
 7. [Administration et rôles](#administration-et-rôles)
-8. [Sécurité et RGPD](#sécurité-et-rgpd)
-9. [À compléter avant la mise en ligne](#à-compléter-avant-la-mise-en-ligne)
-10. [Évolutions prévues](#évolutions-prévues)
+8. [Veille et prospection](#veille-et-prospection)
+9. [Sécurité et RGPD](#sécurité-et-rgpd)
+10. [À compléter avant la mise en ligne](#à-compléter-avant-la-mise-en-ligne)
+11. [Évolutions prévues](#évolutions-prévues)
 
 ## Fonctionnalités
 
@@ -92,7 +93,8 @@ Voir `.env.example`, qui est commenté. Résumé :
 | `NEXT_PUBLIC_SITE_URL` | oui en production | URL canonique, utilisée pour le SEO et dans les e-mails |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NAME` | au premier déploiement | compte créé par le seed (12 caractères minimum) |
 | `BLOB_READ_WRITE_TOKEN` | pour les médias | ajouté automatiquement quand on relie un Blob Store au projet |
-| `CRON_SECRET` | recommandé | protège la tâche quotidienne de purge RGPD |
+| `CRON_SECRET` | recommandé | protège la tâche quotidienne de purge RGPD et le déclencheur de la veille (`/api/veille/tick`) |
+| `PREVIEW_DATABASE_ISOLATED` | non | `1` uniquement sur une Preview reliée à une base distincte : autorise les migrations en préversion |
 | `RESEND_API_KEY`, `NOTIFY_FROM_EMAIL` | facultatif | alertes e-mail à chaque nouvelle demande |
 
 ## Déploiement sur Vercel
@@ -164,6 +166,16 @@ Principes :
 Les droits sont vérifiés **côté serveur** dans chaque page et chaque action, pas seulement dans le menu.
 
 Statuts d’une demande : nouvelle, contactée, en qualification, pièces attendues, transmise à un partenaire, proposition envoyée, gagnée, perdue, spam.
+
+## Veille et prospection
+
+Le module `/admin/veille` détecte de nouvelles entreprises et des événements (créations, cessions, changements de dirigeant…) depuis l’API Sirene de l’INSEE, le RNE de l’INPI, le BODACC et l’API Recherche d’entreprises.
+- Il qualifie les entreprises, recherche leurs coordonnées professionnelles publiées et crée des opportunités.
+- Il transfère ces opportunités dans les demandes sous l’origine **sortant**, distincte des demandes entrantes, sans consentement fictif et sans notification.
+- Aucune configuration métier n’est prédéfinie.
+- Les droits des rôles éditeur et commercial s’accordent depuis ses paramètres.
+
+Documentation complète : [docs/veille-prospection.md](docs/veille-prospection.md). Worker externe facultatif : `npm run veille:worker`.
 
 ## Sécurité et RGPD
 

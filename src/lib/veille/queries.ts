@@ -96,10 +96,11 @@ export async function searchNafCodes(sp: SP) {
 
 export async function correspondencesFor(codeIds: string[]) {
   if (!codeIds.length) return [];
+  const ids = sql.join(codeIds.map((id) => sql`${id}::uuid`), sql`, `);
   return db.execute<{ from_code: string; to_code: string; kind: string | null }>(sql`
     select f.code as from_code, t.code as to_code, c.kind
     from naf_correspondences c join naf_codes f on f.id = c.from_code_id join naf_codes t on t.id = c.to_code_id
-    where c.from_code_id = any(${codeIds}::uuid[]) or c.to_code_id = any(${codeIds}::uuid[])
+    where c.from_code_id in (${ids}) or c.to_code_id in (${ids})
     order by f.code limit 500`);
 }
 

@@ -77,10 +77,27 @@ export interface FetchOptions {
   okStatuses?: number[];
 }
 
+/**
+ * Espacement minimal entre deux appels d'une même source, d'après les limites publiées :
+ * API Recherche d'entreprises 7 appels par seconde, API Sirene 30 requêtes par minute.
+ * Les autres sources restent protégées par la gestion des réponses 429.
+ */
+const MIN_INTERVAL_MS: Record<string, number> = { 'recherche-entreprises': 1000 / 7 + 10, 'insee-sirene': 2000 + 50 };
+const lastCall = new Map<string, number>();
+
+async function throttle(sourceKey: string) {
+  const gap = MIN_INTERVAL_MS[sourceKey];
+  if (!gap) return;
+  const wait = (lastCall.get(sourceKey) ?? 0) + gap - Date.now();
+  if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+  lastCall.set(sourceKey, Date.now());
+}
+
 export async function sourceFetch(ctx: Ctx, sourceKey: string, url: string, init: RequestInit = {}, opts: FetchOptions = {}): Promise<Response> {
   const retries = opts.retries ?? 2;
   let lastErr: unknown;
   for (let attempt = 0; attempt <= retries; attempt++) {
+    await throttle(sourceKey);
     const started = Date.now();
     try {
       const headers = new Headers(init.headers);
