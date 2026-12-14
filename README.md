@@ -14,9 +14,10 @@ Site Next.js d’un courtier en assurance décennale et RC professionnelle pour 
 6. [Architecture](#architecture)
 7. [Administration et rôles](#administration-et-rôles)
 8. [Veille et prospection](#veille-et-prospection)
-9. [Sécurité et RGPD](#sécurité-et-rgpd)
-10. [À compléter avant la mise en ligne](#à-compléter-avant-la-mise-en-ligne)
-11. [Évolutions prévues](#évolutions-prévues)
+9. [Espace client et sinistres](#espace-client-et-sinistres)
+10. [Sécurité et RGPD](#sécurité-et-rgpd)
+11. [À compléter avant la mise en ligne](#à-compléter-avant-la-mise-en-ligne)
+12. [Évolutions prévues](#évolutions-prévues)
 
 ## Fonctionnalités
 
@@ -93,7 +94,8 @@ Voir `.env.example`, qui est commenté. Résumé :
 | `NEXT_PUBLIC_SITE_URL` | oui en production | URL canonique, utilisée pour le SEO et dans les e-mails |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NAME` | au premier déploiement | compte créé par le seed (12 caractères minimum) |
 | `BLOB_READ_WRITE_TOKEN` | pour les médias | ajouté automatiquement quand on relie un Blob Store au projet |
-| `CRON_SECRET` | recommandé | protège la tâche quotidienne de purge RGPD et le déclencheur de la veille (`/api/veille/tick`) |
+| `CRON_SECRET` | recommandé | protège la tâche quotidienne de purge RGPD et les déclencheurs de la veille (`/api/veille/tick`) et de l’espace client (`/api/espace-client/tick`) |
+| `BLOB_PRIVATE_READ_WRITE_TOKEN` | facultatif | Blob Store **privé** pour les fichiers de l’espace client ; sans lui, ils sont stockés en base |
 | `PREVIEW_DATABASE_ISOLATED` | non | `1` uniquement sur une Preview reliée à une base distincte : autorise les migrations en préversion |
 | `RESEND_API_KEY`, `NOTIFY_FROM_EMAIL` | facultatif | alertes e-mail à chaque nouvelle demande |
 
@@ -176,6 +178,15 @@ Le module `/admin/veille` détecte de nouvelles entreprises et des événements 
 - Les droits des rôles éditeur et commercial s’accordent depuis ses paramètres.
 
 Documentation complète : [docs/veille-prospection.md](docs/veille-prospection.md). Worker externe facultatif : `npm run veille:worker`.
+
+## Espace client et sinistres
+
+`/espace-client` donne aux assurés un accès à leurs contrats, attestations et documents, ainsi qu’une déclaration de sinistre guidée par des questionnaires configurables, et des échanges avec le cabinet. Le back-office `/admin/espace-client` gère les clients, les contrats, les sinistres, les questionnaires, les partenaires et leurs API (connecteur HTTP configurable ; Kobalt en attente de documentation), les notifications et les journaux.
+
+- Aucun partenaire, endpoint, questionnaire ou statut n’est créé par défaut.
+- Une transmission n’est présentée comme reçue qu’après l’accusé du partenaire.
+
+Documentation complète : [docs/espace-client.md](docs/espace-client.md).
 
 ## Sécurité et RGPD
 

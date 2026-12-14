@@ -44,6 +44,11 @@ export function MobileNav({ items }: { items: NavItem[] }) {
               </Link>
             </li>
           ))}
+          <li className="md:hidden">
+            <Link href="/espace-client" className="block rounded-xl px-3 py-3 font-display text-lg font-bold text-navy hover:bg-mist">
+              Espace client
+            </Link>
+          </li>
         </ul>
       </nav>
     </div>

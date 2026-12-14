@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   boolean,
+  customType,
   date,
   index,
   integer,
@@ -330,6 +331,21 @@ export const partners = pgTable('partners', {
   eligibilityRules: jsonb('eligibility_rules').$type<unknown[]>().notNull().default([]),
   integration: jsonb('integration').$type<Record<string, unknown>>().notNull().default({}),
   notes: text('notes').notNull().default(''),
+  /* Espace client : connecteur API configurable (aucun fournisseur ni endpoint par défaut). */
+  slug: text('slug').unique(),
+  /** Adaptateur technique : « manual » (sans API), « generic-http » (configurable) ou adaptateur dédié. */
+  connector: text('connector').notNull().default('manual'),
+  /** Environnement utilisé : « sandbox » ou « production ». */
+  environment: text('environment').notNull().default('sandbox'),
+  sandboxConfig: jsonb('sandbox_config').$type<Record<string, unknown>>().notNull().default({}),
+  productionConfig: jsonb('production_config').$type<Record<string, unknown>>().notNull().default({}),
+  /** Identifiants chiffrés (AES-256-GCM) : { sandbox: {...}, production: {...}, webhook: {...} }. */
+  credentials: text('credentials'),
+  webhook: jsonb('webhook').$type<Record<string, unknown>>().notNull().default({}),
+  /** Fréquences de synchronisation saisies par l'administrateur (aucune par défaut). */
+  sync: jsonb('sync').$type<Record<string, unknown>>().notNull().default({}),
+  lastTestAt: timestamp('last_test_at', { withTimezone: true }),
+  lastTestResult: jsonb('last_test_result').$type<Record<string, unknown>>(),
   ...timestamps,
 });
 
@@ -960,6 +976,629 @@ export const veilleWorkers = pgTable('veille_workers', {
   jobsProcessed: integer('jobs_processed').notNull().default(0),
   lastError: text('last_error'),
 });
+
+/* ───────────────────────── Espace client ───────────────────────── */
+/*
+ * Comptes assurés (distincts des comptes du back-office), entreprises assurées, contrats,
+ * questionnaires de déclaration, sinistres, échanges, fichiers privés, connecteurs partenaires.
+ * Aucune donnée métier n'est créée par défaut. Voir docs/espace-client.md.
+ */
+
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => 'bytea' });
+
+export const clientAccountStatusEnum = pgEnum('client_account_status', ['pending', 'active', 'suspended']);
+export const clientTokenPurposeEnum = pgEnum('client_token_purpose', ['activation', 'email_verification', 'password_reset']);
+export const claimDeclarationStateEnum = pgEnum('claim_declaration_state', ['draft', 'validated', 'abandoned']);
+/** États techniques de transmission : « uncertain » = envoi sans confirmation exploitable (vérification manuelle). */
+export const claimTransmissionStateEnum = pgEnum('claim_transmission_state', ['none', 'pending', 'sending', 'confirmed', 'failed', 'uncertain', 'manual']);
+export const claimMessageAuthorEnum = pgEnum('claim_message_author', ['system', 'assistant', 'client', 'staff', 'partner']);
+export const claimMessageVisibilityEnum = pgEnum('claim_message_visibility', ['client', 'internal']);
+export const clientFileKindEnum = pgEnum('client_file_kind', ['contract_document', 'attestation', 'claim_document', 'claim_photo', 'message_attachment', 'other']);
+export const documentRequestStatusEnum = pgEnum('document_request_status', ['open', 'received', 'transmitted', 'cancelled']);
+export const ecJobStatusEnum = pgEnum('ec_job_status', ['queued', 'running', 'succeeded', 'failed', 'cancelled', 'paused']);
+
+export const clientAccounts = pgTable(
+  'client_accounts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    email: text('email').notNull().unique(),
+    firstName: text('first_name'),
+    lastName: text('last_name'),
+    phone: text('phone'),
+    /** Null tant que le compte n'est pas activé. */
+    passwordHash: text('password_hash'),
+    status: clientAccountStatusEnum('status').notNull().default('pending'),
+    emailVerifiedAt: timestamp('email_verified_at', { withTimezone: true }),
+    /** Nouvelle adresse en attente de vérification. */
+    pendingEmail: text('pending_email'),
+    lastLoginAt: timestamp('last_login_at', { withTimezone: true }),
+    suspendedReason: text('suspended_reason'),
+    /** Rapprochement facultatif avec une demande commerciale existante (sans conversion automatique). */
+    leadId: uuid('lead_id').references(() => leads.id, { onDelete: 'set null' }),
+    createdById: uuid('created_by_id').references(() => users.id, { onDelete: 'set null' }),
+    notes: text('notes').notNull().default(''),
+    ...timestamps,
+  },
+  (t) => [index('client_accounts_status_idx').on(t.status)],
+);
+
+export const clientSessions = pgTable(
+  'client_sessions',
+  {
+    /** SHA-256 du jeton du cookie. */
+    id: text('id').primaryKey(),
+    clientId: uuid('client_id')
+      .notNull()
+      .references(() => clientAccounts.id, { onDelete: 'cascade' }),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    userAgent: text('user_agent'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('client_sessions_client_idx').on(t.clientId)],
+);
+
+export const clientTokens = pgTable(
+  'client_tokens',
+  {
+    /** SHA-256 du jeton envoyé (jamais stocké en clair). */
+    id: text('id').primaryKey(),
+    clientId: uuid('client_id')
+      .notNull()
+      .references(() => clientAccounts.id, { onDelete: 'cascade' }),
+    purpose: clientTokenPurposeEnum('purpose').notNull(),
+    email: text('email'),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    usedAt: timestamp('used_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('client_tokens_client_idx').on(t.clientId, t.purpose)],
+);
+
+export const insuredCompanies = pgTable(
+  'insured_companies',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    name: text('name').notNull(),
+    siren: text('siren'),
+    siret: text('siret'),
+    address: text('address'),
+    postalCode: text('postal_code'),
+    city: text('city'),
+    representative: text('representative'),
+    /** Rapprochements facultatifs avec les données commerciales existantes. */
+    veilleCompanyId: uuid('veille_company_id').references(() => veilleCompanies.id, { onDelete: 'set null' }),
+    leadId: uuid('lead_id').references(() => leads.id, { onDelete: 'set null' }),
+    notes: text('notes').notNull().default(''),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex('insured_companies_siren_uq').on(t.siren).where(sql`${t.siren} is not null`)],
+);
+
+export const clientCompanyLinks = pgTable(
+  'client_company_links',
+  {
+    clientId: uuid('client_id')
+      .notNull()
+      .references(() => clientAccounts.id, { onDelete: 'cascade' }),
+    companyId: uuid('company_id')
+      .notNull()
+      .references(() => insuredCompanies.id, { onDelete: 'cascade' }),
+    role: text('role'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.clientId, t.companyId] })],
+);
+
+/** Identifiants d'un client ou d'une entreprise chez un partenaire (plusieurs partenaires possibles). */
+export const partnerExternalRefs = pgTable(
+  'partner_external_refs',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    partnerId: uuid('partner_id')
+      .notNull()
+      .references(() => partners.id, { onDelete: 'cascade' }),
+    clientId: uuid('client_id').references(() => clientAccounts.id, { onDelete: 'cascade' }),
+    companyId: uuid('company_id').references(() => insuredCompanies.id, { onDelete: 'cascade' }),
+    externalId: text('external_id').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('partner_external_refs_uq').on(t.partnerId, t.clientId, t.companyId, t.externalId)],
+);
+
+export const partnerProducts = pgTable(
+  'partner_products',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    partnerId: uuid('partner_id')
+      .notNull()
+      .references(() => partners.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    code: text('code'),
+    externalId: text('external_id'),
+    /** Type de contrat libre (saisi par l'administrateur). */
+    contractType: text('contract_type'),
+    insurerName: text('insurer_name'),
+    active: boolean('active').notNull().default(true),
+    ...timestamps,
+  },
+  (t) => [index('partner_products_partner_idx').on(t.partnerId)],
+);
+
+/** Libellés de statuts affichés aux clients (configurables, aucun par défaut). */
+export const claimClientStatuses = pgTable('claim_client_statuses', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  label: text('label').notNull(),
+  description: text('description'),
+  color: text('color'),
+  position: integer('position').notNull().default(0),
+  isClosed: boolean('is_closed').notNull().default(false),
+  ...timestamps,
+});
+
+/** Correspondance entre un statut communiqué par un partenaire et un statut affiché au client. */
+export const partnerStatusMappings = pgTable(
+  'partner_status_mappings',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    partnerId: uuid('partner_id')
+      .notNull()
+      .references(() => partners.id, { onDelete: 'cascade' }),
+    externalCode: text('external_code').notNull(),
+    externalLabel: text('external_label'),
+    clientStatusId: uuid('client_status_id').references(() => claimClientStatuses.id, { onDelete: 'set null' }),
+    /** Le statut externe signifie la clôture du dossier (indiqué par l'administrateur). */
+    isClosed: boolean('is_closed').notNull().default(false),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex('partner_status_mappings_uq').on(t.partnerId, t.externalCode)],
+);
+
+/** Correspondance entre un champ interne et un champ documenté de l'API du partenaire. */
+export const partnerFieldMappings = pgTable(
+  'partner_field_mappings',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    partnerId: uuid('partner_id')
+      .notNull()
+      .references(() => partners.id, { onDelete: 'cascade' }),
+    /** Opération concernée (ex. submit_claim). */
+    operation: text('operation').notNull(),
+    /** Questionnaire concerné (null : tous). */
+    questionnaireId: uuid('questionnaire_id').references(() => questionnaires.id, { onDelete: 'cascade' }),
+    /** answer | claim | contract | client | company | constant */
+    source: text('source').notNull(),
+    sourceField: text('source_field').notNull(),
+    apiField: text('api_field').notNull(),
+    dataType: text('data_type').notNull().default('string'),
+    format: text('format'),
+    transform: jsonb('transform').$type<Record<string, unknown>>().notNull().default({}),
+    required: boolean('required').notNull().default(false),
+    condition: jsonb('condition').$type<Record<string, unknown>>(),
+    position: integer('position').notNull().default(0),
+    ...timestamps,
+  },
+  (t) => [index('partner_field_mappings_partner_idx').on(t.partnerId, t.operation)],
+);
+
+export const contracts = pgTable(
+  'contracts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    companyId: uuid('company_id')
+      .notNull()
+      .references(() => insuredCompanies.id, { onDelete: 'restrict' }),
+    /** Client principal (facultatif : l'accès se fait par l'entreprise). */
+    clientId: uuid('client_id').references(() => clientAccounts.id, { onDelete: 'set null' }),
+    partnerId: uuid('partner_id').references(() => partners.id, { onDelete: 'set null' }),
+    productId: uuid('product_id').references(() => partnerProducts.id, { onDelete: 'set null' }),
+    externalId: text('external_id'),
+    number: text('number'),
+    insurerName: text('insurer_name'),
+    productLabel: text('product_label'),
+    contractType: text('contract_type'),
+    /** Statut tel que communiqué (partenaire) ou saisi (back-office), sans interprétation. */
+    status: text('status'),
+    effectiveDate: date('effective_date'),
+    expiryDate: date('expiry_date'),
+    activities: jsonb('activities').$type<string[]>().notNull().default([]),
+    /** Garanties, plafonds et franchises uniquement tels que reçus ou saisis. */
+    guarantees: jsonb('guarantees').$type<{ label: string; ceiling?: string | null; deductible?: string | null }[]>().notNull().default([]),
+    raw: jsonb('raw').$type<Record<string, unknown>>(),
+    source: text('source').notNull().default('manual'),
+    lastSyncedAt: timestamp('last_synced_at', { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('contracts_partner_external_uq').on(t.partnerId, t.externalId).where(sql`${t.externalId} is not null`),
+    index('contracts_company_idx').on(t.companyId),
+  ],
+);
+
+export const contractHistory = pgTable(
+  'contract_history',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    contractId: uuid('contract_id')
+      .notNull()
+      .references(() => contracts.id, { onDelete: 'cascade' }),
+    source: text('source').notNull(),
+    userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
+    changes: jsonb('changes').$type<Record<string, { from: unknown; to: unknown }>>().notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('contract_history_contract_idx').on(t.contractId, t.createdAt)],
+);
+
+export const questionnaires = pgTable('questionnaires', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  name: text('name').notNull(),
+  description: text('description'),
+  active: boolean('active').notNull().default(false),
+  /** Ciblage libre : [{ partnerId?, productId?, contractType?, claimType? }] ; vide = aucun ciblage. */
+  targets: jsonb('targets').$type<{ partnerId?: string | null; productId?: string | null; contractType?: string | null; claimType?: string | null }[]>().notNull().default([]),
+  /** Brouillon en cours d'édition (introMessage, endMessage). */
+  draftSettings: jsonb('draft_settings').$type<Record<string, unknown>>().notNull().default({}),
+  currentVersionId: uuid('current_version_id'),
+  ...timestamps,
+});
+
+/** Questions du brouillon : la publication les fige dans une version. */
+export const questionnaireQuestions = pgTable(
+  'questionnaire_questions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    questionnaireId: uuid('questionnaire_id')
+      .notNull()
+      .references(() => questionnaires.id, { onDelete: 'cascade' }),
+    key: text('key').notNull(),
+    position: integer('position').notNull().default(0),
+    type: text('type').notNull(),
+    label: text('label').notNull(),
+    botMessage: text('bot_message'),
+    description: text('description'),
+    required: boolean('required').notNull().default(false),
+    choices: jsonb('choices').$type<{ value: string; label: string }[]>().notNull().default([]),
+    rules: jsonb('rules').$type<unknown[]>().notNull().default([]),
+    validation: jsonb('validation').$type<Record<string, unknown>>().notNull().default({}),
+    errorMessage: text('error_message'),
+    targetField: text('target_field'),
+    upload: jsonb('upload').$type<Record<string, unknown>>().notNull().default({}),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex('questionnaire_questions_key_uq').on(t.questionnaireId, t.key)],
+);
+
+/** Versions publiées, immuables. */
+export const questionnaireVersions = pgTable(
+  'questionnaire_versions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    questionnaireId: uuid('questionnaire_id')
+      .notNull()
+      .references(() => questionnaires.id, { onDelete: 'restrict' }),
+    version: integer('version').notNull(),
+    definition: jsonb('definition').$type<Record<string, unknown>>().notNull(),
+    publishedById: uuid('published_by_id').references(() => users.id, { onDelete: 'set null' }),
+    note: text('note'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('questionnaire_versions_uq').on(t.questionnaireId, t.version)],
+);
+
+export const claims = pgTable(
+  'claims',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    reference: text('reference').notNull().unique(),
+    clientId: uuid('client_id')
+      .notNull()
+      .references(() => clientAccounts.id, { onDelete: 'restrict' }),
+    companyId: uuid('company_id').references(() => insuredCompanies.id, { onDelete: 'set null' }),
+    contractId: uuid('contract_id').references(() => contracts.id, { onDelete: 'set null' }),
+    partnerId: uuid('partner_id').references(() => partners.id, { onDelete: 'set null' }),
+    questionnaireId: uuid('questionnaire_id').references(() => questionnaires.id, { onDelete: 'set null' }),
+    versionId: uuid('version_id').references(() => questionnaireVersions.id, { onDelete: 'restrict' }),
+    /** Copie de la définition utilisée (jamais modifiée ensuite). */
+    definition: jsonb('definition').$type<Record<string, unknown>>(),
+    declarationState: claimDeclarationStateEnum('declaration_state').notNull().default('draft'),
+    transmissionState: claimTransmissionStateEnum('transmission_state').notNull().default('none'),
+    transmissionError: text('transmission_error'),
+    currentQuestionKey: text('current_question_key'),
+    progress: jsonb('progress').$type<{ path?: string[]; answered?: number; missing?: string[] }>().notNull().default({}),
+    /** Champs alimentés par les questions (choix de l'administrateur). */
+    occurredOn: date('occurred_on'),
+    summary: text('summary'),
+    location: text('location'),
+    estimatedAmount: numeric('estimated_amount', { precision: 14, scale: 2 }),
+    /** Déclaration validée, figée au moment de la validation. */
+    validatedSnapshot: jsonb('validated_snapshot').$type<Record<string, unknown>>(),
+    validatedAt: timestamp('validated_at', { withTimezone: true }),
+    /** Clé d'idempotence générée à la validation, transmise au partenaire si son API le prévoit. */
+    idempotencyKey: uuid('idempotency_key'),
+    externalClaimId: text('external_claim_id'),
+    partnerStatusCode: text('partner_status_code'),
+    partnerStatusLabel: text('partner_status_label'),
+    partnerStatusAt: timestamp('partner_status_at', { withTimezone: true }),
+    /** Informations communiquées par le partenaire (expertise, décision, indemnisation, clôture), telles que reçues. */
+    partnerData: jsonb('partner_data').$type<Record<string, unknown>>(),
+    clientStatusId: uuid('client_status_id').references(() => claimClientStatuses.id, { onDelete: 'set null' }),
+    closedAt: timestamp('closed_at', { withTimezone: true }),
+    lastSyncedAt: timestamp('last_synced_at', { withTimezone: true }),
+    lastActivityAt: timestamp('last_activity_at', { withTimezone: true }).notNull().defaultNow(),
+    ...timestamps,
+  },
+  (t) => [
+    index('claims_client_idx').on(t.clientId, t.declarationState),
+    index('claims_transmission_idx').on(t.transmissionState),
+    uniqueIndex('claims_partner_external_uq').on(t.partnerId, t.externalClaimId).where(sql`${t.externalClaimId} is not null`),
+  ],
+);
+
+export const claimAnswers = pgTable(
+  'claim_answers',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    claimId: uuid('claim_id')
+      .notNull()
+      .references(() => claims.id, { onDelete: 'cascade' }),
+    questionKey: text('question_key').notNull(),
+    value: jsonb('value').$type<unknown>(),
+    skipped: boolean('skipped').notNull().default(false),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex('claim_answers_uq').on(t.claimId, t.questionKey)],
+);
+
+/** Historique de tous les statuts (déclaration, transmission, partenaire, client) : rien n'est écrasé. */
+export const claimStatusHistory = pgTable(
+  'claim_status_history',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    claimId: uuid('claim_id')
+      .notNull()
+      .references(() => claims.id, { onDelete: 'cascade' }),
+    /** declaration | transmission | partner | client */
+    kind: text('kind').notNull(),
+    fromValue: text('from_value'),
+    toValue: text('to_value'),
+    label: text('label'),
+    /** system | client | staff | partner */
+    source: text('source').notNull(),
+    userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
+    note: text('note'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('claim_status_history_claim_idx').on(t.claimId, t.createdAt)],
+);
+
+export const claimMessages = pgTable(
+  'claim_messages',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    claimId: uuid('claim_id')
+      .notNull()
+      .references(() => claims.id, { onDelete: 'cascade' }),
+    author: claimMessageAuthorEnum('author').notNull(),
+    visibility: claimMessageVisibilityEnum('visibility').notNull().default('client'),
+    /** message | note | status | document_request | confirmation | error */
+    kind: text('kind').notNull().default('message'),
+    body: text('body').notNull(),
+    userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
+    clientId: uuid('client_id').references(() => clientAccounts.id, { onDelete: 'set null' }),
+    /** Identifiant du message chez le partenaire (dédoublonnage des synchronisations). */
+    externalId: text('external_id'),
+    /** Transmission au partenaire d'une réponse du client : none | pending | sent | failed | unsupported */
+    partnerDelivery: text('partner_delivery').notNull().default('none'),
+    partnerDeliveryError: text('partner_delivery_error'),
+    documentRequestId: uuid('document_request_id'),
+    readByClientAt: timestamp('read_by_client_at', { withTimezone: true }),
+    readByStaffAt: timestamp('read_by_staff_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('claim_messages_claim_idx').on(t.claimId, t.createdAt),
+    uniqueIndex('claim_messages_external_uq').on(t.claimId, t.externalId).where(sql`${t.externalId} is not null`),
+  ],
+);
+
+export const claimDocumentRequests = pgTable(
+  'claim_document_requests',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    claimId: uuid('claim_id')
+      .notNull()
+      .references(() => claims.id, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    description: text('description'),
+    /** partner | staff | questionnaire */
+    origin: text('origin').notNull(),
+    externalId: text('external_id'),
+    status: documentRequestStatusEnum('status').notNull().default('open'),
+    createdById: uuid('created_by_id').references(() => users.id, { onDelete: 'set null' }),
+    receivedAt: timestamp('received_at', { withTimezone: true }),
+    transmittedAt: timestamp('transmitted_at', { withTimezone: true }),
+    transmissionError: text('transmission_error'),
+    ...timestamps,
+  },
+  (t) => [
+    index('claim_document_requests_claim_idx').on(t.claimId, t.status),
+    uniqueIndex('claim_document_requests_external_uq').on(t.claimId, t.externalId).where(sql`${t.externalId} is not null`),
+  ],
+);
+
+/** Fichiers privés : jamais publics, servis par une route qui vérifie les droits. */
+export const clientFiles = pgTable(
+  'client_files',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    kind: clientFileKindEnum('kind').notNull(),
+    clientId: uuid('client_id').references(() => clientAccounts.id, { onDelete: 'set null' }),
+    companyId: uuid('company_id').references(() => insuredCompanies.id, { onDelete: 'set null' }),
+    contractId: uuid('contract_id').references(() => contracts.id, { onDelete: 'set null' }),
+    claimId: uuid('claim_id').references(() => claims.id, { onDelete: 'cascade' }),
+    questionKey: text('question_key'),
+    documentRequestId: uuid('document_request_id').references(() => claimDocumentRequests.id, { onDelete: 'set null' }),
+    messageId: uuid('message_id').references(() => claimMessages.id, { onDelete: 'set null' }),
+    title: text('title'),
+    filename: text('filename').notNull(),
+    contentType: text('content_type').notNull(),
+    size: integer('size').notNull(),
+    sha256: text('sha256').notNull(),
+    /** blob-private | database */
+    storage: text('storage').notNull(),
+    pathname: text('pathname'),
+    /** client | staff | partner | system */
+    uploadedBy: text('uploaded_by').notNull(),
+    uploadedByUserId: uuid('uploaded_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+    visibleToClient: boolean('visible_to_client').notNull().default(true),
+    externalId: text('external_id'),
+    /** Transmission au partenaire : none | pending | sent | failed | unsupported */
+    partnerDelivery: text('partner_delivery').notNull().default('none'),
+    partnerDeliveryError: text('partner_delivery_error'),
+    validFrom: date('valid_from'),
+    validUntil: date('valid_until'),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('client_files_claim_idx').on(t.claimId),
+    index('client_files_contract_idx').on(t.contractId),
+    index('client_files_company_idx').on(t.companyId),
+  ],
+);
+
+/** Contenu des fichiers quand aucun stockage Blob privé n'est configuré. */
+export const clientFileBlobs = pgTable('client_file_blobs', {
+  fileId: uuid('file_id')
+    .primaryKey()
+    .references(() => clientFiles.id, { onDelete: 'cascade' }),
+  data: bytea('data').notNull(),
+});
+
+export const partnerTransmissions = pgTable(
+  'partner_transmissions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    partnerId: uuid('partner_id').references(() => partners.id, { onDelete: 'set null' }),
+    claimId: uuid('claim_id').references(() => claims.id, { onDelete: 'cascade' }),
+    operation: text('operation').notNull(),
+    /** Évite les doubles envois : une clé par opération et par objet. */
+    dedupKey: text('dedup_key').notNull(),
+    /** pending | sending | confirmed | failed | uncertain | unsupported */
+    status: text('status').notNull().default('pending'),
+    attempts: integer('attempts').notNull().default(0),
+    request: jsonb('request').$type<Record<string, unknown>>(),
+    responseStatus: integer('response_status'),
+    response: jsonb('response').$type<unknown>(),
+    externalId: text('external_id'),
+    error: text('error'),
+    triggeredById: uuid('triggered_by_id').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+  },
+  (t) => [uniqueIndex('partner_transmissions_dedup_uq').on(t.dedupKey), index('partner_transmissions_claim_idx').on(t.claimId)],
+);
+
+export const notificationTemplates = pgTable('notification_templates', {
+  event: text('event').primaryKey(),
+  inApp: boolean('in_app').notNull().default(true),
+  email: boolean('email').notNull().default(false),
+  subject: text('subject'),
+  body: text('body'),
+  ...timestamps,
+});
+
+export const clientNotifications = pgTable(
+  'client_notifications',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    clientId: uuid('client_id')
+      .notNull()
+      .references(() => clientAccounts.id, { onDelete: 'cascade' }),
+    event: text('event').notNull(),
+    title: text('title').notNull(),
+    body: text('body'),
+    link: text('link'),
+    claimId: uuid('claim_id').references(() => claims.id, { onDelete: 'cascade' }),
+    /** none | sent | failed | not_configured */
+    emailStatus: text('email_status').notNull().default('none'),
+    readAt: timestamp('read_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('client_notifications_client_idx').on(t.clientId, t.createdAt)],
+);
+
+/** File de tâches persistante (transmissions, synchronisations, envois). */
+export const ecJobs = pgTable(
+  'ec_jobs',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    type: text('type').notNull(),
+    payload: jsonb('payload').$type<Record<string, unknown>>().notNull().default({}),
+    dedupKey: text('dedup_key'),
+    status: ecJobStatusEnum('status').notNull().default('queued'),
+    attempts: integer('attempts').notNull().default(0),
+    maxAttempts: integer('max_attempts').notNull().default(5),
+    runAfter: timestamp('run_after', { withTimezone: true }).notNull().defaultNow(),
+    lockedBy: text('locked_by'),
+    lockedUntil: timestamp('locked_until', { withTimezone: true }),
+    lastError: text('last_error'),
+    result: jsonb('result').$type<Record<string, unknown>>(),
+    partnerId: uuid('partner_id').references(() => partners.id, { onDelete: 'set null' }),
+    claimId: uuid('claim_id').references(() => claims.id, { onDelete: 'cascade' }),
+    createdById: uuid('created_by_id').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    startedAt: timestamp('started_at', { withTimezone: true }),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+  },
+  (t) => [
+    index('ec_jobs_status_idx').on(t.status, t.runAfter),
+    uniqueIndex('ec_jobs_active_dedup_uq').on(t.dedupKey).where(sql`${t.dedupKey} is not null and ${t.status} in ('queued', 'running', 'paused')`),
+  ],
+);
+
+export const ecLogs = pgTable(
+  'ec_logs',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    level: text('level').notNull(),
+    /** transmission | sync | webhook | job | auth | notification | storage */
+    scope: text('scope').notNull(),
+    message: text('message').notNull(),
+    data: jsonb('data').$type<Record<string, unknown>>(),
+    partnerId: uuid('partner_id').references(() => partners.id, { onDelete: 'set null' }),
+    claimId: uuid('claim_id').references(() => claims.id, { onDelete: 'set null' }),
+    jobId: uuid('job_id').references(() => ecJobs.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('ec_logs_created_idx').on(t.createdAt), index('ec_logs_partner_idx').on(t.partnerId, t.createdAt)],
+);
+
+/** Dernière synchronisation par partenaire et périmètre (contrats, sinistres). */
+export const partnerSyncStates = pgTable(
+  'partner_sync_states',
+  {
+    partnerId: uuid('partner_id')
+      .notNull()
+      .references(() => partners.id, { onDelete: 'cascade' }),
+    scope: text('scope').notNull(),
+    lastRunAt: timestamp('last_run_at', { withTimezone: true }),
+    lastSuccessAt: timestamp('last_success_at', { withTimezone: true }),
+    lastError: text('last_error'),
+    nextRunAt: timestamp('next_run_at', { withTimezone: true }),
+  },
+  (t) => [primaryKey({ columns: [t.partnerId, t.scope] })],
+);
+
+export type ClientAccount = typeof clientAccounts.$inferSelect;
+export type InsuredCompany = typeof insuredCompanies.$inferSelect;
+export type Partner = typeof partners.$inferSelect;
+export type Contract = typeof contracts.$inferSelect;
+export type Claim = typeof claims.$inferSelect;
+export type ClaimMessage = typeof claimMessages.$inferSelect;
+export type ClientFile = typeof clientFiles.$inferSelect;
+export type EcJob = typeof ecJobs.$inferSelect;
 
 export interface DeclaredActivity {
   description: string;

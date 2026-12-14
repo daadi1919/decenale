@@ -11,13 +11,13 @@ export interface SubNavLink {
 }
 
 /** Sous-navigation de la veille : le lien actif est le plus long préfixe correspondant. */
-export function VeilleSubNav({ links }: { links: SubNavLink[] }) {
+export function VeilleSubNav({ links, label = 'Veille et prospection' }: { links: SubNavLink[]; label?: string }) {
   const pathname = usePathname();
   const activeHref = links
     .filter((l) => pathname === l.href || pathname.startsWith(`${l.href}/`))
     .sort((a, b) => b.href.length - a.href.length)[0]?.href;
   return (
-    <nav aria-label="Veille et prospection" className="mb-6 -mx-1 overflow-x-auto">
+    <nav aria-label={label} className="mb-6 -mx-1 overflow-x-auto">
       <ul className="flex min-w-max gap-1 px-1">
         {links.map((l) => (
           <li key={l.href}>
