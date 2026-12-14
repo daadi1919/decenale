@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { count, desc, gte, sql } from 'drizzle-orm';
+import { and, count, desc, eq, gte, sql } from 'drizzle-orm';
 import { db } from '@/lib/db';
 import { leads } from '@/lib/db/schema';
 import { requireUser } from '@/lib/auth/session';
@@ -30,11 +30,13 @@ export default async function Dashboard(props: PageProps<'/admin'>) {
   let byStatus: { status: string; n: number }[] = [];
   let latest: (typeof leads.$inferSelect)[] = [];
   if (showLeads) {
+    const inbound = eq(leads.origin, 'inbound');
     const [total, week, byS, last] = await Promise.all([
-      db.select({ n: count() }).from(leads).then((r) => r[0]?.n ?? 0),
-      db.select({ n: count() }).from(leads).where(gte(leads.createdAt, sql`now() - interval '7 days'`)).then((r) => r[0]?.n ?? 0),
-      db.select({ status: leads.status, n: count() }).from(leads).groupBy(leads.status),
-      db.select().from(leads).orderBy(desc(leads.createdAt)).limit(6),
+      // Indicateurs des demandes entrantes : les prospects sortants de la veille ont leur propre tableau de bord.
+      db.select({ n: count() }).from(leads).where(inbound).then((r) => r[0]?.n ?? 0),
+      db.select({ n: count() }).from(leads).where(and(inbound, gte(leads.createdAt, sql`now() - interval '7 days'`))).then((r) => r[0]?.n ?? 0),
+      db.select({ status: leads.status, n: count() }).from(leads).where(inbound).groupBy(leads.status),
+      db.select().from(leads).where(inbound).orderBy(desc(leads.createdAt)).limit(6),
     ]);
     stats = { total, week, fresh: byS.find((x) => x.status === 'new')?.n ?? 0 };
     byStatus = byS;
@@ -48,9 +50,9 @@ export default async function Dashboard(props: PageProps<'/admin'>) {
       {stats && (
         <div className="mb-5 grid gap-4 sm:grid-cols-3">
           {[
-            { label: 'Nouvelles demandes à traiter', value: stats.fresh, href: '/admin/demandes?statut=new' },
-            { label: 'Demandes sur 7 jours', value: stats.week, href: '/admin/demandes' },
-            { label: 'Demandes au total', value: stats.total, href: '/admin/demandes' },
+            { label: 'Nouvelles demandes à traiter', value: stats.fresh, href: '/admin/demandes?statut=new&origine=inbound' },
+            { label: 'Demandes sur 7 jours', value: stats.week, href: '/admin/demandes?origine=inbound' },
+            { label: 'Demandes au total', value: stats.total, href: '/admin/demandes?origine=inbound' },
           ].map((k) => (
             <Link key={k.label} href={k.href} className="rounded-2xl border border-line bg-white p-5 hover:border-brand">
               <p className="font-display text-4xl font-black text-navy">{k.value}</p>

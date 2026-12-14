@@ -148,7 +148,8 @@ export const getPublicForm = cached(async (key: string): Promise<PublicFormDefin
     .select()
     .from(formDefinitions)
     .where(and(eq(formDefinitions.key, key), eq(formDefinitions.active, true)));
-  if (!row) return null;
+  // « prospect » est réservé aux prospects sortants de la veille : jamais un formulaire public.
+  if (!row || row.type === 'prospect') return null;
   return {
     key: row.key,
     type: row.type,

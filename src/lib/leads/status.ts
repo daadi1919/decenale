@@ -15,4 +15,8 @@ export const LEAD_STATUSES: { value: LeadStatus; label: string; tone: string }[]
 export const statusLabel = (s: LeadStatus) => LEAD_STATUSES.find((x) => x.value === s)?.label ?? s;
 export const statusTone = (s: LeadStatus) => LEAD_STATUSES.find((x) => x.value === s)?.tone ?? '';
 
-export const LEAD_TYPE_LABELS = { quote: 'Devis', callback: 'Rappel', contact: 'Contact' } as const;
+export const LEAD_TYPE_LABELS = { quote: 'Devis', callback: 'Rappel', contact: 'Contact', prospect: 'Prospect (veille)' } as const;
+
+/** Origine commerciale : entrante (formulaires du site) ou sortante (veille et prospection). */
+export const LEAD_ORIGIN_LABELS = { inbound: 'Entrant', outbound: 'Sortant (veille)' } as const;
+export const LEAD_ORIGIN_TONES = { inbound: 'bg-sky-100 text-sky-800', outbound: 'bg-violet-100 text-violet-800' } as const;

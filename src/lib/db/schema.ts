@@ -1,16 +1,21 @@
 import { sql } from 'drizzle-orm';
 import {
   boolean,
+  date,
   index,
   integer,
   jsonb,
+  numeric,
   pgEnum,
   pgTable,
+  primaryKey,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
 import type { FormStep } from '@/lib/forms/types';
+import type { CampaignCriteria, EnrichmentPlan, RuleCondition, ScheduleConfig } from '@/lib/veille/types';
 import type { Section } from '@/lib/blocks/types';
 import type { NavItem } from '@/lib/content/nav-types';
 
@@ -196,7 +201,14 @@ export const redirects = pgTable('redirects', {
 
 /* ───────────────────────── Formulaires & prospects ───────────────────────── */
 
-export const formTypeEnum = pgEnum('form_type', ['quote', 'callback', 'contact']);
+/**
+ * Types de formulaire et de demande. « prospect » n'est utilisé que par les prospects
+ * sortants issus de la veille : aucun formulaire public ne porte ce type.
+ */
+export const formTypeEnum = pgEnum('form_type', ['quote', 'callback', 'contact', 'prospect']);
+
+/** Origine commerciale d'une demande : entrante (formulaires du site) ou sortante (veille). */
+export const leadOriginEnum = pgEnum('lead_origin', ['inbound', 'outbound']);
 
 export const formDefinitions = pgTable('form_definitions', {
   key: text('key').primaryKey(),
@@ -230,7 +242,10 @@ export const leads = pgTable(
     /** Référence lisible communiquée au prospect, ex. MD-2026-0F3K9Q. */
     reference: text('reference').notNull().unique(),
     type: formTypeEnum('type').notNull(),
-    formKey: text('form_key').notNull(),
+    /** Origine : les demandes existantes et celles des formulaires restent « inbound ». */
+    origin: leadOriginEnum('origin').notNull().default('inbound'),
+    /** Clé du formulaire d'envoi. Vide pour un prospect sortant (aucun formulaire rempli). */
+    formKey: text('form_key'),
     status: leadStatusEnum('status').notNull().default('new'),
     // Colonnes « cœur » extraites des réponses (recherche, tri, futur CRM).
     companyName: text('company_name'),
@@ -247,8 +262,9 @@ export const leads = pgTable(
     data: jsonb('data').$type<Record<string, unknown>>().notNull().default({}),
     /** Définition du formulaire au moment de l'envoi (libellés), pour l'historique. */
     formSnapshot: jsonb('form_snapshot').$type<FormStep[]>(),
-    consentText: text('consent_text').notNull(),
-    consentAt: timestamp('consent_at', { withTimezone: true }).notNull(),
+    /** Mention affichée et date du consentement. Vides pour un prospect sortant : aucun consentement n'est inventé. */
+    consentText: text('consent_text'),
+    consentAt: timestamp('consent_at', { withTimezone: true }),
     source: jsonb('source').$type<Record<string, string>>().notNull().default({}),
     ipHash: text('ip_hash'),
     /** Jeton haché permettant au prospect de compléter sa demande (étapes facultatives). */
@@ -266,6 +282,8 @@ export const leads = pgTable(
     index('leads_status_idx').on(t.status),
     index('leads_created_idx').on(t.createdAt),
     index('leads_activity_idx').on(t.lastActivityAt),
+    index('leads_origin_idx').on(t.origin),
+    index('leads_siren_idx').on(t.siren),
   ],
 );
 
@@ -277,6 +295,7 @@ export const leadEventTypeEnum = pgEnum('lead_event_type', [
   'assigned',
   'anonymized',
   'notification',
+  'veille_transfer',
 ]);
 
 export const leadEvents = pgTable(
@@ -338,6 +357,614 @@ export const rateLimits = pgTable(
   (t) => [index('rate_limits_reset_idx').on(t.resetAt)],
 );
 
+/* ───────────────────────── Veille et prospection ─────────────────────────
+ * Module de détection d'entreprises et d'événements. Aucune donnée métier n'est
+ * créée par les migrations ni par le seed : codes NAF surveillés, groupes, campagnes,
+ * critères de scoring, statuts et priorités sont saisis depuis le back-office.
+ */
+
+export const veilleCampaignStatusEnum = pgEnum('veille_campaign_status', ['draft', 'active', 'paused', 'disabled']);
+export const veilleJobStatusEnum = pgEnum('veille_job_status', ['queued', 'running', 'paused', 'succeeded', 'failed', 'cancelled']);
+export const veilleJobTypeEnum = pgEnum('veille_job_type', ['collect', 'sync', 'enrich', 'transfer']);
+
+/** Versions de nomenclature importées (ex. NAF rév. 2, NAF 2025). Clé et libellé saisis à l'import. */
+export const nafNomenclatures = pgTable('naf_nomenclatures', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  key: text('key').notNull().unique(),
+  label: text('label').notNull(),
+  sourceUrl: text('source_url'),
+  notes: text('notes').notNull().default(''),
+  importedAt: timestamp('imported_at', { withTimezone: true }),
+  ...timestamps,
+});
+
+/** Catalogue de sélection : l'import ne déclenche aucune collecte. */
+export const nafCodes = pgTable(
+  'naf_codes',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    nomenclatureId: uuid('nomenclature_id')
+      .notNull()
+      .references(() => nafNomenclatures.id, { onDelete: 'cascade' }),
+    code: text('code').notNull(),
+    label: text('label').notNull(),
+    level: text('level'),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex('naf_codes_nomenclature_code_uq').on(t.nomenclatureId, t.code), index('naf_codes_code_idx').on(t.code)],
+);
+
+export const nafCorrespondences = pgTable(
+  'naf_correspondences',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    fromCodeId: uuid('from_code_id')
+      .notNull()
+      .references(() => nafCodes.id, { onDelete: 'cascade' }),
+    toCodeId: uuid('to_code_id')
+      .notNull()
+      .references(() => nafCodes.id, { onDelete: 'cascade' }),
+    /** Type de correspondance tel que publié (ex. « Unique », « Multiple »). */
+    kind: text('kind'),
+    note: text('note'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('naf_corr_uq').on(t.fromCodeId, t.toCodeId), index('naf_corr_to_idx').on(t.toCodeId)],
+);
+
+/** Codes NAF surveillés : vide à la première utilisation. */
+export const veilleWatchedNaf = pgTable('veille_watched_naf', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  nafCodeId: uuid('naf_code_id')
+    .notNull()
+    .unique()
+    .references(() => nafCodes.id, { onDelete: 'cascade' }),
+  active: boolean('active').notNull().default(true),
+  note: text('note').notNull().default(''),
+  ...timestamps,
+});
+
+export const veilleGroups = pgTable('veille_groups', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  name: text('name').notNull().unique(),
+  description: text('description').notNull().default(''),
+  active: boolean('active').notNull().default(true),
+  ...timestamps,
+});
+
+export const veilleGroupNaf = pgTable(
+  'veille_group_naf',
+  {
+    groupId: uuid('group_id')
+      .notNull()
+      .references(() => veilleGroups.id, { onDelete: 'cascade' }),
+    nafCodeId: uuid('naf_code_id')
+      .notNull()
+      .references(() => nafCodes.id, { onDelete: 'cascade' }),
+  },
+  (t) => [primaryKey({ columns: [t.groupId, t.nafCodeId] })],
+);
+
+/** Niveaux de priorité configurables (aucun par défaut). */
+export const veillePriorities = pgTable('veille_priorities', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  label: text('label').notNull().unique(),
+  /** Rang d'affichage et de tri : 1 = le plus prioritaire. */
+  rank: integer('rank').notNull().default(0),
+  color: text('color'),
+  ...timestamps,
+});
+
+/** Statuts d'opportunité configurables (aucun par défaut). */
+export const veilleOpportunityStatuses = pgTable('veille_opportunity_statuses', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  label: text('label').notNull().unique(),
+  position: integer('position').notNull().default(0),
+  closed: boolean('closed').notNull().default(false),
+  color: text('color'),
+  ...timestamps,
+});
+
+export const veilleCampaigns = pgTable('veille_campaigns', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  name: text('name').notNull().unique(),
+  description: text('description').notNull().default(''),
+  status: veilleCampaignStatusEnum('status').notNull().default('draft'),
+  priorityId: uuid('priority_id').references(() => veillePriorities.id, { onDelete: 'set null' }),
+  criteria: jsonb('criteria').$type<CampaignCriteria>().notNull().default({}),
+  /** Clés des connecteurs utilisés. */
+  sources: text('sources').array().notNull().default(sql`'{}'::text[]`),
+  /** Types d'événements surveillés (aucun présélectionné). */
+  eventTypes: text('event_types').array().notNull().default(sql`'{}'::text[]`),
+  /** Planification ; vide = exécution manuelle uniquement. */
+  schedule: jsonb('schedule').$type<ScheduleConfig>(),
+  enrichment: jsonb('enrichment').$type<EnrichmentPlan>(),
+  lastRunAt: timestamp('last_run_at', { withTimezone: true }),
+  lastSuccessAt: timestamp('last_success_at', { withTimezone: true }),
+  nextRunAt: timestamp('next_run_at', { withTimezone: true }),
+  createdById: uuid('created_by_id').references(() => users.id, { onDelete: 'set null' }),
+  ...timestamps,
+});
+
+export const veilleCampaignNaf = pgTable(
+  'veille_campaign_naf',
+  {
+    campaignId: uuid('campaign_id')
+      .notNull()
+      .references(() => veilleCampaigns.id, { onDelete: 'cascade' }),
+    nafCodeId: uuid('naf_code_id')
+      .notNull()
+      .references(() => nafCodes.id, { onDelete: 'cascade' }),
+  },
+  (t) => [primaryKey({ columns: [t.campaignId, t.nafCodeId] })],
+);
+
+export const veilleCampaignGroups = pgTable(
+  'veille_campaign_groups',
+  {
+    campaignId: uuid('campaign_id')
+      .notNull()
+      .references(() => veilleCampaigns.id, { onDelete: 'cascade' }),
+    groupId: uuid('group_id')
+      .notNull()
+      .references(() => veilleGroups.id, { onDelete: 'cascade' }),
+  },
+  (t) => [primaryKey({ columns: [t.campaignId, t.groupId] })],
+);
+
+/** Point de synchronisation par campagne et par source (reprise et collecte incrémentale). */
+export const veilleSyncStates = pgTable(
+  'veille_sync_states',
+  {
+    campaignId: uuid('campaign_id')
+      .notNull()
+      .references(() => veilleCampaigns.id, { onDelete: 'cascade' }),
+    sourceKey: text('source_key').notNull(),
+    initialDone: boolean('initial_done').notNull().default(false),
+    /** Borne de la dernière synchronisation réussie (format propre à la source). */
+    watermark: text('watermark'),
+    lastRunAt: timestamp('last_run_at', { withTimezone: true }),
+    lastSuccessAt: timestamp('last_success_at', { withTimezone: true }),
+    lastError: text('last_error'),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.campaignId, t.sourceKey] })],
+);
+
+export const veilleCompanies = pgTable(
+  'veille_companies',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    /** Identifiant métier principal. */
+    siren: text('siren').notNull().unique(),
+    name: text('name'),
+    commercialName: text('commercial_name'),
+    enseigne: text('enseigne'),
+    sigle: text('sigle'),
+    legalFormCode: text('legal_form_code'),
+    legalFormLabel: text('legal_form_label'),
+    capitalAmount: numeric('capital_amount', { precision: 18, scale: 2 }),
+    capitalCurrency: text('capital_currency'),
+    nafCode: text('naf_code'),
+    nafLabel: text('naf_label'),
+    nafNomenclature: text('naf_nomenclature'),
+    mainActivity: text('main_activity'),
+    declaredActivities: jsonb('declared_activities').$type<DeclaredActivity[]>().notNull().default([]),
+    creationDate: date('creation_date'),
+    registrationDate: date('registration_date'),
+    activityStartDate: date('activity_start_date'),
+    /** A = active, C = cessée (Sirene). */
+    adminStatus: text('admin_status'),
+    headSiret: text('head_siret'),
+    address: text('address'),
+    postalCode: text('postal_code'),
+    city: text('city'),
+    cityCode: text('city_code'),
+    department: text('department'),
+    region: text('region'),
+    workforceRange: text('workforce_range'),
+    isSoleProprietor: boolean('is_sole_proprietor'),
+    /** Statut de diffusion Sirene (O / P). */
+    diffusionStatus: text('diffusion_status'),
+    /**
+     * Opposition à la prospection : diffusion partielle Sirene, opposition RNE
+     * (diffusionCommerciale = false) ou opposition signalée par l'annuaire.
+     * Une entreprise opposée ne génère ni opportunité ni prospect.
+     */
+    prospectingOptOut: boolean('prospecting_opt_out').notNull().default(false),
+    optOutReason: text('opt_out_reason'),
+    sources: text('sources').array().notNull().default(sql`'{}'::text[]`),
+    firstDetectedAt: timestamp('first_detected_at', { withTimezone: true }).notNull().defaultNow(),
+    lastSyncedAt: timestamp('last_synced_at', { withTimezone: true }),
+    enrichmentStatus: text('enrichment_status').notNull().default('none'),
+    qualificationStatus: text('qualification_status').notNull().default('unqualified'),
+    score: integer('score'),
+    scoreManual: boolean('score_manual').notNull().default(false),
+    priorityId: uuid('priority_id').references(() => veillePriorities.id, { onDelete: 'set null' }),
+    notes: text('notes').notNull().default(''),
+    ...timestamps,
+  },
+  (t) => [
+    index('veille_companies_naf_idx').on(t.nafCode),
+    index('veille_companies_postal_idx').on(t.postalCode),
+    index('veille_companies_dept_idx').on(t.department),
+    index('veille_companies_creation_idx').on(t.creationDate),
+    index('veille_companies_detected_idx').on(t.firstDetectedAt),
+  ],
+);
+
+export const veilleEstablishments = pgTable(
+  'veille_establishments',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    siret: text('siret').notNull().unique(),
+    companyId: uuid('company_id')
+      .notNull()
+      .references(() => veilleCompanies.id, { onDelete: 'cascade' }),
+    siren: text('siren').notNull(),
+    isHead: boolean('is_head').notNull().default(false),
+    kind: text('kind'),
+    name: text('name'),
+    enseigne: text('enseigne'),
+    address: text('address'),
+    postalCode: text('postal_code'),
+    city: text('city'),
+    cityCode: text('city_code'),
+    department: text('department'),
+    nafCode: text('naf_code'),
+    creationDate: date('creation_date'),
+    adminStatus: text('admin_status'),
+    diffusionStatus: text('diffusion_status'),
+    ...timestamps,
+  },
+  (t) => [index('veille_establishments_company_idx').on(t.companyId)],
+);
+
+/** Dirigeants déclarés (personnes physiques ou morales). */
+export const veillePeople = pgTable(
+  'veille_people',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    companyId: uuid('company_id')
+      .notNull()
+      .references(() => veilleCompanies.id, { onDelete: 'cascade' }),
+    kind: text('kind').notNull(),
+    lastName: text('last_name'),
+    firstNames: text('first_names'),
+    denomination: text('denomination'),
+    legalSiren: text('legal_siren'),
+    /** Clé de dédoublonnage normalisée (nom + prénoms, ou SIREN de la personne morale). */
+    dedupKey: text('dedup_key').notNull(),
+    sources: text('sources').array().notNull().default(sql`'{}'::text[]`),
+    /** Opposition du déclarant à l'usage commercial de ses données (RNE). */
+    prospectingOptOut: boolean('prospecting_opt_out').notNull().default(false),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex('veille_people_uq').on(t.companyId, t.dedupKey)],
+);
+
+export const veilleMandates = pgTable(
+  'veille_mandates',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    personId: uuid('person_id')
+      .notNull()
+      .references(() => veillePeople.id, { onDelete: 'cascade' }),
+    companyId: uuid('company_id')
+      .notNull()
+      .references(() => veilleCompanies.id, { onDelete: 'cascade' }),
+    role: text('role'),
+    roleCode: text('role_code'),
+    roleKey: text('role_key').notNull(),
+    startDate: date('start_date'),
+    endDate: date('end_date'),
+    /** current, former ou unknown selon les données disponibles. */
+    status: text('status').notNull().default('unknown'),
+    sourceKey: text('source_key').notNull(),
+    lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow(),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex('veille_mandates_uq').on(t.personId, t.roleKey), index('veille_mandates_company_idx').on(t.companyId)],
+);
+
+/** Coordonnées professionnelles publiées. Jamais inventées : chaque ligne cite sa source. */
+export const veilleContacts = pgTable(
+  'veille_contacts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    companyId: uuid('company_id')
+      .notNull()
+      .references(() => veilleCompanies.id, { onDelete: 'cascade' }),
+    establishmentId: uuid('establishment_id').references(() => veilleEstablishments.id, { onDelete: 'set null' }),
+    kind: text('kind').notNull(),
+    value: text('value').notNull(),
+    normalizedValue: text('normalized_value').notNull(),
+    scope: text('scope').notNull().default('company'),
+    contactLabel: text('contact_label'),
+    sourceKey: text('source_key').notNull(),
+    sourceUrl: text('source_url'),
+    discoveredAt: timestamp('discovered_at', { withTimezone: true }).notNull().defaultNow(),
+    lastVerifiedAt: timestamp('last_verified_at', { withTimezone: true }),
+    /** Confiance dans la correspondance avec l'entreprise (0 à 100). */
+    confidence: integer('confidence'),
+    verificationStatus: text('verification_status').notNull().default('unverified'),
+    manual: boolean('manual').notNull().default(false),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex('veille_contacts_uq').on(t.companyId, t.kind, t.normalizedValue), index('veille_contacts_kind_idx').on(t.kind)],
+);
+
+export const veilleEvents = pgTable(
+  'veille_events',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    companyId: uuid('company_id')
+      .notNull()
+      .references(() => veilleCompanies.id, { onDelete: 'cascade' }),
+    establishmentSiret: text('establishment_siret'),
+    type: text('type').notNull(),
+    effectiveDate: date('effective_date'),
+    publicationDate: date('publication_date'),
+    detectedAt: timestamp('detected_at', { withTimezone: true }).notNull().defaultNow(),
+    sourceKey: text('source_key').notNull(),
+    sourceRef: text('source_ref'),
+    sourceUrl: text('source_url'),
+    /** Empêche d'enregistrer deux fois le même événement. */
+    dedupKey: text('dedup_key').notNull().unique(),
+    oldValues: jsonb('old_values').$type<Record<string, unknown>>(),
+    newValues: jsonb('new_values').$type<Record<string, unknown>>(),
+    summary: text('summary'),
+    processingStatus: text('processing_status').notNull().default('new'),
+    priorityId: uuid('priority_id').references(() => veillePriorities.id, { onDelete: 'set null' }),
+    ...timestamps,
+  },
+  (t) => [
+    index('veille_events_company_idx').on(t.companyId),
+    index('veille_events_type_idx').on(t.type),
+    index('veille_events_detected_idx').on(t.detectedAt),
+  ],
+);
+
+export const veilleEventCampaigns = pgTable(
+  'veille_event_campaigns',
+  {
+    eventId: uuid('event_id')
+      .notNull()
+      .references(() => veilleEvents.id, { onDelete: 'cascade' }),
+    campaignId: uuid('campaign_id')
+      .notNull()
+      .references(() => veilleCampaigns.id, { onDelete: 'cascade' }),
+  },
+  (t) => [primaryKey({ columns: [t.eventId, t.campaignId] })],
+);
+
+/** Une entreprise peut appartenir à plusieurs campagnes sans être dupliquée. */
+export const veilleCompanyCampaigns = pgTable(
+  'veille_company_campaigns',
+  {
+    companyId: uuid('company_id')
+      .notNull()
+      .references(() => veilleCompanies.id, { onDelete: 'cascade' }),
+    campaignId: uuid('campaign_id')
+      .notNull()
+      .references(() => veilleCampaigns.id, { onDelete: 'cascade' }),
+    firstMatchedAt: timestamp('first_matched_at', { withTimezone: true }).notNull().defaultNow(),
+    lastMatchedAt: timestamp('last_matched_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.companyId, t.campaignId] }), index('veille_company_campaigns_campaign_idx').on(t.campaignId)],
+);
+
+/** Historique des modifications d'une fiche entreprise. */
+export const veilleCompanyHistory = pgTable(
+  'veille_company_history',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    companyId: uuid('company_id')
+      .notNull()
+      .references(() => veilleCompanies.id, { onDelete: 'cascade' }),
+    field: text('field').notNull(),
+    oldValue: text('old_value'),
+    newValue: text('new_value'),
+    sourceKey: text('source_key').notNull(),
+    userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
+    changedAt: timestamp('changed_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('veille_company_history_company_idx').on(t.companyId)],
+);
+
+/** Connecteurs configurés. Les identifiants sont chiffrés (AES-256-GCM, clé dérivée d'AUTH_SECRET). */
+export const veilleSources = pgTable('veille_sources', {
+  key: text('key').primaryKey(),
+  connector: text('connector').notNull(),
+  name: text('name').notNull(),
+  enabled: boolean('enabled').notNull().default(false),
+  config: jsonb('config').$type<Record<string, string | number | boolean>>().notNull().default({}),
+  credentials: text('credentials'),
+  lastSyncAt: timestamp('last_sync_at', { withTimezone: true }),
+  lastSuccessAt: timestamp('last_success_at', { withTimezone: true }),
+  lastError: text('last_error'),
+  lastErrorAt: timestamp('last_error_at', { withTimezone: true }),
+  requestCount: integer('request_count').notNull().default(0),
+  errorCount: integer('error_count').notNull().default(0),
+  resultCount: integer('result_count').notNull().default(0),
+  /** Dernières informations de quota communiquées par la source (en-têtes). */
+  quota: jsonb('quota').$type<Record<string, string>>(),
+  lastTestAt: timestamp('last_test_at', { withTimezone: true }),
+  lastTestOk: boolean('last_test_ok'),
+  lastTestMessage: text('last_test_message'),
+  ...timestamps,
+});
+
+export const veilleSourceUsage = pgTable(
+  'veille_source_usage',
+  {
+    sourceKey: text('source_key').notNull(),
+    day: date('day').notNull(),
+    requests: integer('requests').notNull().default(0),
+    errors: integer('errors').notNull().default(0),
+    results: integer('results').notNull().default(0),
+    durationMs: integer('duration_ms').notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.sourceKey, t.day] })],
+);
+
+/** File de tâches persistante : reprise après interruption, verrou par bail. */
+export const veilleJobs = pgTable(
+  'veille_jobs',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    type: veilleJobTypeEnum('type').notNull(),
+    status: veilleJobStatusEnum('status').notNull().default('queued'),
+    campaignId: uuid('campaign_id').references(() => veilleCampaigns.id, { onDelete: 'set null' }),
+    companyId: uuid('company_id').references(() => veilleCompanies.id, { onDelete: 'set null' }),
+    payload: jsonb('payload').$type<Record<string, unknown>>().notNull().default({}),
+    /** Point de reprise (curseurs par source, éléments traités). */
+    progress: jsonb('progress').$type<Record<string, unknown>>().notNull().default({}),
+    result: jsonb('result').$type<Record<string, unknown>>(),
+    error: text('error'),
+    attempts: integer('attempts').notNull().default(0),
+    maxAttempts: integer('max_attempts').notNull().default(1),
+    runAfter: timestamp('run_after', { withTimezone: true }).notNull().defaultNow(),
+    lockedBy: text('locked_by'),
+    lockedUntil: timestamp('locked_until', { withTimezone: true }),
+    heartbeatAt: timestamp('heartbeat_at', { withTimezone: true }),
+    dedupKey: text('dedup_key'),
+    trigger: text('trigger').notNull().default('manual'),
+    createdById: uuid('created_by_id').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    startedAt: timestamp('started_at', { withTimezone: true }),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+  },
+  (t) => [
+    index('veille_jobs_status_run_idx').on(t.status, t.runAfter),
+    index('veille_jobs_created_idx').on(t.createdAt),
+    // Un seul traitement actif par clé : évite les doubles exécutions.
+    uniqueIndex('veille_jobs_active_dedup_uq')
+      .on(t.dedupKey)
+      .where(sql`${t.status} in ('queued', 'running', 'paused') and ${t.dedupKey} is not null`),
+  ],
+);
+
+export const veilleJobLogs = pgTable(
+  'veille_job_logs',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    jobId: uuid('job_id').references(() => veilleJobs.id, { onDelete: 'cascade' }),
+    level: text('level').notNull().default('info'),
+    sourceKey: text('source_key'),
+    message: text('message').notNull(),
+    data: jsonb('data').$type<Record<string, unknown>>(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('veille_job_logs_job_idx').on(t.jobId), index('veille_job_logs_created_idx').on(t.createdAt)],
+);
+
+/** Enrichissement progressif : état par entreprise. */
+export const veilleEnrichmentStates = pgTable('veille_enrichment_states', {
+  companyId: uuid('company_id')
+    .primaryKey()
+    .references(() => veilleCompanies.id, { onDelete: 'cascade' }),
+  campaignId: uuid('campaign_id').references(() => veilleCampaigns.id, { onDelete: 'set null' }),
+  /** Copie du plan appliqué (modifiable pour cette entreprise). */
+  plan: jsonb('plan').$type<EnrichmentPlan>().notNull(),
+  status: text('status').notNull().default('scheduled'),
+  attempts: integer('attempts').notNull().default(0),
+  nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }),
+  lastAttemptAt: timestamp('last_attempt_at', { withTimezone: true }),
+  ...timestamps,
+});
+
+export const veilleEnrichmentAttempts = pgTable(
+  'veille_enrichment_attempts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    companyId: uuid('company_id')
+      .notNull()
+      .references(() => veilleCompanies.id, { onDelete: 'cascade' }),
+    jobId: uuid('job_id').references(() => veilleJobs.id, { onDelete: 'set null' }),
+    attemptNumber: integer('attempt_number').notNull(),
+    sourceKey: text('source_key').notNull(),
+    status: text('status').notNull(),
+    found: jsonb('found').$type<Record<string, unknown>>(),
+    error: text('error'),
+    startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+  },
+  (t) => [index('veille_enrichment_attempts_company_idx').on(t.companyId)],
+);
+
+/** Critères de qualification (aucun par défaut). */
+export const veilleScoringCriteria = pgTable('veille_scoring_criteria', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  name: text('name').notNull(),
+  description: text('description').notNull().default(''),
+  enabled: boolean('enabled').notNull().default(true),
+  condition: jsonb('condition').$type<RuleCondition>().notNull(),
+  weight: integer('weight').notNull(),
+  ...timestamps,
+});
+
+/** Seuils : score minimal → niveau de priorité (aucun par défaut). */
+export const veilleScoringThresholds = pgTable('veille_scoring_thresholds', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  minScore: integer('min_score').notNull().unique(),
+  priorityId: uuid('priority_id')
+    .notNull()
+    .references(() => veillePriorities.id, { onDelete: 'cascade' }),
+  /** Une entreprise atteignant ce seuil est considérée comme qualifiée. */
+  qualifies: boolean('qualifies').notNull().default(true),
+  ...timestamps,
+});
+
+export const veilleOpportunities = pgTable(
+  'veille_opportunities',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    reference: text('reference').notNull().unique(),
+    companyId: uuid('company_id')
+      .notNull()
+      .references(() => veilleCompanies.id, { onDelete: 'cascade' }),
+    eventId: uuid('event_id').references(() => veilleEvents.id, { onDelete: 'set null' }),
+    campaignId: uuid('campaign_id').references(() => veilleCampaigns.id, { onDelete: 'set null' }),
+    score: integer('score'),
+    priorityId: uuid('priority_id').references(() => veillePriorities.id, { onDelete: 'set null' }),
+    statusId: uuid('status_id').references(() => veilleOpportunityStatuses.id, { onDelete: 'set null' }),
+    notes: text('notes').notNull().default(''),
+    transferStatus: text('transfer_status').notNull().default('not_transferred'),
+    leadId: uuid('lead_id').references(() => leads.id, { onDelete: 'set null' }),
+    transferredAt: timestamp('transferred_at', { withTimezone: true }),
+    transferredById: uuid('transferred_by_id').references(() => users.id, { onDelete: 'set null' }),
+    createdById: uuid('created_by_id').references(() => users.id, { onDelete: 'set null' }),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('veille_opportunities_event_uq').on(t.companyId, t.eventId).where(sql`${t.eventId} is not null`),
+    index('veille_opportunities_company_idx').on(t.companyId),
+    index('veille_opportunities_status_idx').on(t.statusId),
+    index('veille_opportunities_lead_idx').on(t.leadId),
+  ],
+);
+
+/** Workers (externe, déclencheur Vercel, exécution manuelle) : suivi depuis le back-office. */
+export const veilleWorkers = pgTable('veille_workers', {
+  id: text('id').primaryKey(),
+  mode: text('mode').notNull(),
+  hostname: text('hostname'),
+  version: text('version'),
+  startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
+  lastHeartbeatAt: timestamp('last_heartbeat_at', { withTimezone: true }).notNull().defaultNow(),
+  jobsProcessed: integer('jobs_processed').notNull().default(0),
+  lastError: text('last_error'),
+});
+
+export interface DeclaredActivity {
+  description: string;
+  codeApe?: string | null;
+  startDate?: string | null;
+  principal?: boolean;
+  source: string;
+}
+
 export type User = typeof users.$inferSelect;
 export type Role = (typeof roleEnum.enumValues)[number];
 export type Page = typeof pages.$inferSelect;
@@ -354,3 +981,11 @@ export type LeadEvent = typeof leadEvents.$inferSelect;
 export type LeadStatus = (typeof leadStatusEnum.enumValues)[number];
 export type FormType = (typeof formTypeEnum.enumValues)[number];
 
+export type LeadOrigin = (typeof leadOriginEnum.enumValues)[number];
+export type VeilleCampaign = typeof veilleCampaigns.$inferSelect;
+export type VeilleCompany = typeof veilleCompanies.$inferSelect;
+export type VeilleEvent = typeof veilleEvents.$inferSelect;
+export type VeilleContact = typeof veilleContacts.$inferSelect;
+export type VeilleJob = typeof veilleJobs.$inferSelect;
+export type VeilleOpportunity = typeof veilleOpportunities.$inferSelect;
+export type VeilleSource = typeof veilleSources.$inferSelect;

@@ -1,11 +1,13 @@
 import 'server-only';
 import { and, count, desc, eq, ilike, or, type SQL } from 'drizzle-orm';
 import { db } from '@/lib/db';
-import { leads, leadStatusEnum, formTypeEnum, type LeadStatus, type FormType } from '@/lib/db/schema';
+import { leads, leadStatusEnum, formTypeEnum, leadOriginEnum, type LeadStatus, type FormType, type LeadOrigin } from '@/lib/db/schema';
 
 export interface LeadFilters {
   status?: LeadStatus;
   type?: FormType;
+  /** Entrants, sortants, ou tous (non renseigné). */
+  origin?: LeadOrigin;
   q?: string;
   page: number;
 }
@@ -14,7 +16,9 @@ export function parseLeadFilters(sp: Record<string, string | string[] | undefine
   const one = (k: string) => (typeof sp[k] === 'string' ? (sp[k] as string) : undefined);
   const status = one('statut');
   const type = one('type');
+  const origin = one('origine');
   return {
+    origin: leadOriginEnum.enumValues.includes(origin as LeadOrigin) ? (origin as LeadOrigin) : undefined,
     status: leadStatusEnum.enumValues.includes(status as LeadStatus) ? (status as LeadStatus) : undefined,
     type: formTypeEnum.enumValues.includes(type as FormType) ? (type as FormType) : undefined,
     q: one('q')?.trim().slice(0, 100) || undefined,
@@ -26,6 +30,7 @@ export function leadWhere(f: LeadFilters): SQL | undefined {
   const conds: SQL[] = [];
   if (f.status) conds.push(eq(leads.status, f.status));
   if (f.type) conds.push(eq(leads.type, f.type));
+  if (f.origin) conds.push(eq(leads.origin, f.origin));
   if (f.q) {
     const like = `%${f.q.replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
     conds.push(

@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { requireUser } from '@/lib/auth/session';
 import { listLeads, PAGE_SIZE, parseLeadFilters } from '@/lib/leads/queries';
-import { LEAD_STATUSES, LEAD_TYPE_LABELS, statusLabel, statusTone } from '@/lib/leads/status';
+import { LEAD_ORIGIN_LABELS, LEAD_ORIGIN_TONES, LEAD_STATUSES, LEAD_TYPE_LABELS, statusLabel, statusTone } from '@/lib/leads/status';
 import { Badge, Empty, PageHeader, Table, td } from '@/components/admin/ui';
 
 export default async function LeadsPage(props: PageProps<'/admin/demandes'>) {
@@ -12,7 +12,7 @@ export default async function LeadsPage(props: PageProps<'/admin/demandes'>) {
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const qs = (patch: Record<string, string | number | undefined>) => {
     const p = new URLSearchParams();
-    const merged = { statut: f.status, type: f.type, q: f.q, page: f.page, ...patch };
+    const merged = { statut: f.status, type: f.type, origine: f.origin, q: f.q, page: f.page, ...patch };
     for (const [k, v] of Object.entries(merged)) if (v !== undefined && v !== '' && !(k === 'page' && v === 1)) p.set(k, String(v));
     const s = p.toString();
     return s ? `?${s}` : '';
@@ -49,8 +49,17 @@ export default async function LeadsPage(props: PageProps<'/admin/demandes'>) {
             ))}
           </select>
         </label>
+        <label className="grid text-xs font-semibold text-muted">
+          Origine
+          <select name="origine" defaultValue={f.origin ?? ''} className="field-input mt-1 min-h-10 py-2 text-sm">
+            <option value="">Toutes (entrants et sortants)</option>
+            {Object.entries(LEAD_ORIGIN_LABELS).map(([k, v]) => (
+              <option key={k} value={k}>{v}</option>
+            ))}
+          </select>
+        </label>
         <button className="btn btn-sm" type="submit">Filtrer</button>
-        {(f.q || f.status || f.type) && <Link href="/admin/demandes" className="link text-sm">Réinitialiser</Link>}
+        {(f.q || f.status || f.type || f.origin) && <Link href="/admin/demandes" className="link text-sm">Réinitialiser</Link>}
       </form>
 
       {rows.length === 0 ? (
@@ -66,7 +75,10 @@ export default async function LeadsPage(props: PageProps<'/admin/demandes'>) {
                 <Link href={`/admin/demandes/${l.id}`} className="font-mono font-bold text-navy hover:underline">{l.reference}</Link>
                 {!l.completedAt && l.type === 'quote' && <span className="ml-1 text-xs text-muted">(partielle)</span>}
               </td>
-              <td className={td}>{LEAD_TYPE_LABELS[l.type]}</td>
+              <td className={td}>
+                {LEAD_TYPE_LABELS[l.type]}
+                {l.origin === 'outbound' && <div className="mt-1"><Badge tone={LEAD_ORIGIN_TONES.outbound}>{LEAD_ORIGIN_LABELS.outbound}</Badge></div>}
+              </td>
               <td className={td}>{l.anonymizedAt ? <em className="text-muted">anonymisée</em> : l.companyName ?? '—'}</td>
               <td className={td}>
                 {[l.firstName, l.lastName].filter(Boolean).join(' ') || '—'}

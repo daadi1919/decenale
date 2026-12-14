@@ -3,10 +3,11 @@ import { notFound } from 'next/navigation';
 import { asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '@/lib/db';
-import { leadEvents, leads, users } from '@/lib/db/schema';
+import { leadEvents, leads, users, veilleCampaigns, veilleCompanies, veilleEvents, veilleOpportunities } from '@/lib/db/schema';
 import { requireUser } from '@/lib/auth/session';
 import { can } from '@/lib/auth/permissions';
-import { LEAD_STATUSES, LEAD_TYPE_LABELS, statusLabel, statusTone } from '@/lib/leads/status';
+import { LEAD_ORIGIN_LABELS, LEAD_ORIGIN_TONES, LEAD_STATUSES, LEAD_TYPE_LABELS, statusLabel, statusTone } from '@/lib/leads/status';
+import { eventLabel } from '@/lib/veille/types';
 import { addLeadNoteAction, anonymizeLeadAction, deleteLeadAction, updateLeadStatusAction } from '@/lib/admin/lead-actions';
 import { ActionForm, DangerButton } from '@/components/admin/ActionForm';
 import { Badge, Card, PageHeader } from '@/components/admin/ui';
@@ -19,6 +20,7 @@ const EVENT_LABELS = {
   assigned: 'Assignation',
   anonymized: 'Données anonymisées',
   notification: 'Notification envoyée',
+  veille_transfer: 'Opportunité de veille rattachée',
 } as const;
 
 const fmt = (d: Date) => d.toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' });
@@ -36,6 +38,14 @@ export default async function LeadPage(props: PageProps<'/admin/demandes/[id]'>)
     .leftJoin(users, eq(users.id, leadEvents.userId))
     .where(eq(leadEvents.leadId, id))
     .orderBy(asc(leadEvents.createdAt));
+  // Opportunités de veille rattachées (origine sortante, ou entrante complétée par la veille).
+  const veilleLinks = await db
+    .select({ o: veilleOpportunities, company: veilleCompanies.name, companyId: veilleCompanies.id, campaign: veilleCampaigns.name, eventType: veilleEvents.type })
+    .from(veilleOpportunities)
+    .innerJoin(veilleCompanies, eq(veilleCompanies.id, veilleOpportunities.companyId))
+    .leftJoin(veilleCampaigns, eq(veilleCampaigns.id, veilleOpportunities.campaignId))
+    .leftJoin(veilleEvents, eq(veilleEvents.id, veilleOpportunities.eventId))
+    .where(eq(veilleOpportunities.leadId, id));
 
   const canWrite = can(user.role, 'leads:write');
   const canDelete = can(user.role, 'leads:delete');
@@ -53,6 +63,7 @@ export default async function LeadPage(props: PageProps<'/admin/demandes/[id]'>)
           <span className="flex flex-wrap items-center gap-2">
             <span className="font-mono font-bold text-navy">{lead.reference}</span>
             <Badge>{LEAD_TYPE_LABELS[lead.type]}</Badge>
+            <Badge tone={LEAD_ORIGIN_TONES[lead.origin]}>{LEAD_ORIGIN_LABELS[lead.origin]}</Badge>
             <Badge tone={statusTone(lead.status)}>{statusLabel(lead.status)}</Badge>
             <span>reçue le {fmt(lead.createdAt)}</span>
             {!lead.completedAt && lead.type === 'quote' && <Badge tone="bg-amber-100 text-amber-800">Précisions non renseignées</Badge>}
@@ -99,10 +110,33 @@ export default async function LeadPage(props: PageProps<'/admin/demandes/[id]'>)
                   </dl>
                 </Card>
               )}
-              <Card title="Consentement et origine">
+              {veilleLinks.length > 0 && (
+                <Card title="Veille et prospection">
+                  {lead.origin === 'outbound' && (
+                    <p className="mb-3 rounded-xl bg-violet-50 p-3 text-sm text-violet-900">
+                      Prospect sortant détecté par la veille : cette entreprise n’a pas demandé de devis.
+                    </p>
+                  )}
+                  <ul className="grid gap-2 text-sm">
+                    {veilleLinks.map((v) => (
+                      <li key={v.o.id} className="flex flex-wrap items-center gap-2">
+                        <Link href={`/admin/veille/opportunites/${v.o.id}`} className="font-mono font-bold text-navy hover:underline">{v.o.reference}</Link>
+                        <span>{v.eventType ? eventLabel(v.eventType) : 'Sans événement déclencheur'}</span>
+                        {v.campaign && <Badge>Campagne : {v.campaign}</Badge>}
+                        <Link href={`/admin/veille/entreprises/${v.companyId}`} className="link">Fiche entreprise</Link>
+                      </li>
+                    ))}
+                  </ul>
+                </Card>
+              )}
+              <Card title={lead.origin === 'outbound' ? 'Origine' : 'Consentement et origine'}>
                 <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[minmax(0,14rem)_1fr]">
                   <dt className="text-muted">Consentement</dt>
-                  <dd>{fmt(lead.consentAt)} — « {steps.flatMap((s) => s.fields).find((f) => f.type === 'consent')?.label ?? lead.consentText} »</dd>
+                  <dd>
+                    {lead.consentAt
+                      ? <>{fmt(lead.consentAt)} — « {steps.flatMap((s) => s.fields).find((f) => f.type === 'consent')?.label ?? lead.consentText} »</>
+                      : <em className="text-muted">Aucun : prospect sortant, sans formulaire rempli</em>}
+                  </dd>
                   {Object.entries(lead.source).map(([k, v]) => (
                     <div key={k} className="contents"><dt className="text-muted">{k === 'page' ? 'Page d’envoi' : k}</dt><dd>{v}</dd></div>
                   ))}
