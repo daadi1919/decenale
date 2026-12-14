@@ -31,6 +31,9 @@ export function Header({ settings, items }: { settings: Settings; items: NavItem
             </nav>
           )}
           <div className="flex items-center gap-2">
+            <Link href="/espace-client" className="hidden rounded-full px-3 py-2 font-display text-sm font-bold text-navy hover:bg-mist md:inline-flex">
+              Espace client
+            </Link>
             {s.callbackLabel && (
               <button type="button" data-open-callback="" className="btn-secondary btn-sm hidden sm:inline-flex">
                 {s.callbackLabel}

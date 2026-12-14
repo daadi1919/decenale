@@ -3,6 +3,7 @@
   "buildCommand": "npm run vercel-build",
   "crons": [{ "path": "/api/cron/retention", "schedule": "30 3 * * *" }],
   "schedules": {
-    "veille-tick": { "schedule": "*/15 * * * *", "path": "/api/veille/tick", "requestMethod": "GET" }
+    "veille-tick": { "schedule": "*/15 * * * *", "path": "/api/veille/tick", "requestMethod": "GET" },
+    "espace-client-tick": { "schedule": "*/15 * * * *", "path": "/api/espace-client/tick", "requestMethod": "GET" }
   }
 }
