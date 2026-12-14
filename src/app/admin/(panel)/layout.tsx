@@ -3,6 +3,7 @@ import { requireUser } from '@/lib/auth/session';
 import { can, ROLE_LABELS, type Permission } from '@/lib/auth/permissions';
 import { logoutAction } from '@/lib/auth/actions';
 import { AdminNav, type NavLink } from '@/components/admin/AdminNav';
+import { hasVeille } from '@/lib/veille/server';
 
 export const metadata: Metadata = { title: 'Administration', robots: { index: false, follow: false } };
 export const dynamic = 'force-dynamic';
@@ -28,6 +29,8 @@ const LINKS: (NavLink & { permission?: Permission })[] = [
 export default async function PanelLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
   const links = LINKS.filter((l) => !l.permission || can(user.role, l.permission)).map(({ href, label, group }) => ({ href, label, group }));
+  // Module de veille : droits propres au module, attribués depuis ses paramètres.
+  if (await hasVeille(user, 'veille:read')) links.splice(2, 0, { href: '/admin/veille', label: 'Veille et prospection', group: 'Suivi' });
   return (
     <div className="min-h-dvh bg-mist lg:flex">
       <AdminNav links={links} user={{ name: user.name, roleLabel: ROLE_LABELS[user.role] }} logout={logoutAction} />

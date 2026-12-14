@@ -6,6 +6,7 @@ import { formDefinitions, leadEvents, leads, type FormDefinition } from '@/lib/d
 import { captureStepIndex, type CoreMapping, type FormStep } from '@/lib/forms/types';
 import { flattenErrors, stepsSchema, type ValidationContext } from '@/lib/forms/validation';
 import { onlyDigits } from '@/lib/forms/siren';
+import { makeReference } from './reference';
 import { getProducts, getTradeCatalog } from '@/lib/content/queries';
 
 export class LeadValidationError extends Error {
@@ -18,11 +19,7 @@ const COMPLEMENT_TTL_MS = 2 * 3600 * 1000;
 const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
 const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 
-export function makeReference(date = new Date()) {
-  let code = '';
-  for (let i = 0; i < 6; i++) code += ALPHABET[randomInt(ALPHABET.length)];
-  return `MD-${date.getFullYear()}-${code}`;
-}
+export { makeReference };
 
 export async function getValidationContext(): Promise<ValidationContext> {
   const [catalog, products] = await Promise.all([getTradeCatalog(), getProducts()]);

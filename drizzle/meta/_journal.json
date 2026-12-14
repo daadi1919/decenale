@@ -15,6 +15,13 @@
       "when": 1797262920510,
       "tag": "0001_veille_prospection",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797264821981,
+      "tag": "0002_veille_company_sources",
+      "breakpoints": true
     }
   ]
 }

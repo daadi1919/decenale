@@ -574,6 +574,10 @@ export const veilleCompanies = pgTable(
     prospectingOptOut: boolean('prospecting_opt_out').notNull().default(false),
     optOutReason: text('opt_out_reason'),
     sources: text('sources').array().notNull().default(sql`'{}'::text[]`),
+    /** Source ayant fourni la valeur actuelle de chaque champ (évite les faux changements entre sources). */
+    fieldSources: jsonb('field_sources').$type<Record<string, string>>().notNull().default({}),
+    /** Dernière interrogation réussie de chaque source pour cette entreprise. */
+    sourceSyncedAt: jsonb('source_synced_at').$type<Record<string, string>>().notNull().default({}),
     firstDetectedAt: timestamp('first_detected_at', { withTimezone: true }).notNull().defaultNow(),
     lastSyncedAt: timestamp('last_synced_at', { withTimezone: true }),
     enrichmentStatus: text('enrichment_status').notNull().default('none'),

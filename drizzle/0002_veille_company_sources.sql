@@ -1,0 +1,2 @@
+ALTER TABLE "veille_companies" ADD COLUMN "field_sources" jsonb DEFAULT '{}'::jsonb NOT NULL;--> statement-breakpoint
+ALTER TABLE "veille_companies" ADD COLUMN "source_synced_at" jsonb DEFAULT '{}'::jsonb NOT NULL;

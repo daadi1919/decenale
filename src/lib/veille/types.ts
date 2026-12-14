@@ -96,12 +96,29 @@ export interface CampaignCriteria {
   periodTo?: string;
   /** Profondeur historique de la collecte initiale, en jours. */
   historyDepthDays?: number;
+  /**
+   * Inclure les codes correspondants des autres versions de la nomenclature (tables de
+   * correspondance importées). Non coché par défaut : choix de l'utilisateur.
+   */
+  includeCorrespondences?: boolean;
   /** États administratifs retenus : A (actif), C (cessé). */
   adminStatuses?: string[];
   /** Critères commerciaux d'inclusion (tous doivent être vrais) et d'exclusion (un seul suffit). */
   include?: RuleCondition[];
   exclude?: RuleCondition[];
+  /**
+   * Création des opportunités pour les événements retenus : manuelle (défaut, rien
+   * d'automatique), pour chaque événement, ou seulement si le scoring qualifie l'entreprise.
+   */
+  opportunityMode?: OpportunityMode;
 }
+
+export const OPPORTUNITY_MODES = [
+  { value: 'manual', label: 'Manuelle uniquement' },
+  { value: 'all_events', label: 'Pour chaque événement retenu' },
+  { value: 'qualified', label: 'Si l’entreprise est qualifiée par le scoring' },
+] as const;
+export type OpportunityMode = (typeof OPPORTUNITY_MODES)[number]['value'];
 
 export type ScheduleConfig =
   | { mode: 'manual' }
