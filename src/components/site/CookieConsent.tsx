@@ -35,20 +35,26 @@ function loadAnalytics(provider: string, ga4Id: string, plausibleDomain: string)
   document.head.appendChild(s);
 }
 
+const DEFAULT_TEXT =
+  'Nous utilisons des cookies nécessaires au bon fonctionnement du site. Avec votre accord, nous mesurons aussi l’audience, de façon anonyme, pour l’améliorer.';
+
 /**
- * Bandeau de consentement : affiché seulement si un outil de mesure est configuré.
- * Aucun script tiers n'est chargé avant l'accord. « Refuser » est aussi simple qu'« Accepter ».
+ * Bandeau de consentement discret : petite carte en bas à gauche (pleine largeur sur mobile,
+ * au-dessus de la barre d'actions). Aucun script tiers n'est chargé avant l'accord ;
+ * « Refuser » est aussi simple qu'« Accepter » (recommandations CNIL). Le choix est conservé 6 mois.
  */
 export function CookieConsent({ provider, ga4Id, plausibleDomain, text }: { provider: string; ga4Id: string; plausibleDomain: string; text: string }) {
   const [open, setOpen] = useState(false);
-  const enabled = provider !== 'none';
 
   useEffect(() => {
-    if (!enabled) return;
     const choice = readChoice();
     if (choice === 'granted') loadAnalytics(provider, ga4Id, plausibleDomain);
-    else if (!choice) setOpen(true);
-  }, [enabled, provider, ga4Id, plausibleDomain]);
+    else if (!choice) {
+      // Laisse la page s'afficher avant de proposer le choix.
+      const t = window.setTimeout(() => setOpen(true), 600);
+      return () => window.clearTimeout(t);
+    }
+  }, [provider, ga4Id, plausibleDomain]);
 
   useEffect(() => {
     const onClick = (e: MouseEvent) => {
@@ -74,22 +80,35 @@ export function CookieConsent({ provider, ga4Id, plausibleDomain, text }: { prov
 
   if (!open) return null;
   return (
-    <div role="dialog" aria-modal="false" aria-labelledby="consent-title" className="fixed inset-x-3 bottom-3 z-50 mx-auto max-w-xl rounded-[22px] bg-white p-5 shadow-card sm:bottom-5">
-      <h2 id="consent-title" className="text-lg font-black">Cookies</h2>
-      {enabled ? (
-        <>
-          <p className="mt-1 text-sm text-muted">{text}</p>
-          <div className="mt-4 flex flex-wrap gap-2">
-            <button type="button" className="btn-secondary btn-sm flex-1" onClick={() => decide('denied')}>Refuser</button>
-            <button type="button" className="btn btn-sm flex-1" onClick={() => decide('granted')}>Accepter</button>
-          </div>
-        </>
-      ) : (
-        <>
-          <p className="mt-1 text-sm text-muted">Ce site n’utilise que des cookies nécessaires à son fonctionnement : aucun choix n’est requis.</p>
-          <button type="button" className="btn btn-sm mt-4" onClick={() => setOpen(false)}>Fermer</button>
-        </>
-      )}
-    </div>
+    <section
+      role="region"
+      aria-labelledby="consent-title"
+      className="fixed inset-x-3 bottom-[84px] z-40 animate-rise rounded-2xl border border-line bg-white/95 p-4 shadow-card backdrop-blur motion-reduce:animate-none sm:inset-x-auto sm:bottom-5 sm:left-5 sm:w-[380px]"
+    >
+      <div className="flex items-start gap-3">
+        <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-full bg-mist text-xl">
+          🍪
+        </span>
+        <div className="min-w-0">
+          <h2 id="consent-title" className="text-base font-black leading-tight">
+            Un petit cookie ?
+          </h2>
+          <p className="mt-1 line-clamp-3 text-[13px] leading-snug text-muted" title={text.trim() || DEFAULT_TEXT}>
+            {text.trim() || DEFAULT_TEXT}
+          </p>
+          <a href="/cookies" className="mt-1 inline-block text-[13px] font-semibold text-brand underline-offset-2 hover:underline">
+            En savoir plus
+          </a>
+        </div>
+      </div>
+      <div className="mt-3 flex gap-2">
+        <button type="button" className="btn-secondary btn-sm min-h-10 flex-1" onClick={() => decide('denied')}>
+          Refuser
+        </button>
+        <button type="button" className="btn btn-sm min-h-10 flex-1" onClick={() => decide('granted')}>
+          Accepter
+        </button>
+      </div>
+    </section>
   );
 }

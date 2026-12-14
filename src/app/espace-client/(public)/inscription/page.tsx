@@ -47,7 +47,7 @@ export default async function InscriptionPage() {
             <input type="checkbox" name="consent" className="mt-1" required />
             <span>
               J’accepte que mes données soient traitées pour la gestion de mon espace client (voir la{' '}
-              <Link href="/politique-de-confidentialite" className="link">
+              <Link href="/confidentialite" className="link">
                 politique de confidentialité
               </Link>
               ).
