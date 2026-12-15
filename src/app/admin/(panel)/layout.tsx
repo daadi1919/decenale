@@ -1,42 +1,30 @@
 import type { Metadata } from 'next';
+import { cookies } from 'next/headers';
 import { requireUser } from '@/lib/auth/session';
-import { can, ROLE_LABELS, type Permission } from '@/lib/auth/permissions';
+import { can, ROLE_LABELS } from '@/lib/auth/permissions';
 import { logoutAction } from '@/lib/auth/actions';
-import { AdminNav, type NavLink } from '@/components/admin/AdminNav';
+import { AdminNav } from '@/components/admin/AdminNav';
 import { hasVeille } from '@/lib/veille/server';
 import { hasEc } from '@/lib/espace-client/server';
+import { ADMIN_MENU, MENU_COOKIE, menuPermissions, parseOpenCookie, permissionKey, resolveMenu, type MenuPermission } from '@/lib/admin/menu';
 
 export const metadata: Metadata = { title: 'Administration', robots: { index: false, follow: false } };
 export const dynamic = 'force-dynamic';
 
-const LINKS: (NavLink & { permission?: Permission })[] = [
-  { href: '/admin', label: 'Tableau de bord', group: 'Suivi' },
-  { href: '/admin/demandes', label: 'Demandes', group: 'Suivi', permission: 'leads:read' },
-  { href: '/admin/pages', label: 'Pages', group: 'Contenus', permission: 'content:write' },
-  { href: '/admin/offres', label: 'Offres d’assurance', group: 'Contenus', permission: 'content:write' },
-  { href: '/admin/metiers', label: 'Métiers', group: 'Contenus', permission: 'content:write' },
-  { href: '/admin/categories', label: 'Catégories de métiers', group: 'Contenus', permission: 'content:write' },
-  { href: '/admin/guides', label: 'Guides', group: 'Contenus', permission: 'content:write' },
-  { href: '/admin/faq', label: 'FAQ', group: 'Contenus', permission: 'content:write' },
-  { href: '/admin/temoignages', label: 'Témoignages', group: 'Contenus', permission: 'content:write' },
-  { href: '/admin/medias', label: 'Médias', group: 'Contenus', permission: 'media:write' },
-  { href: '/admin/navigation', label: 'Menus', group: 'Site', permission: 'content:write' },
-  { href: '/admin/formulaires', label: 'Formulaires', group: 'Site', permission: 'forms:write' },
-  { href: '/admin/redirections', label: 'Redirections', group: 'Site', permission: 'redirects:write' },
-  { href: '/admin/parametres', label: 'Paramètres', group: 'Site', permission: 'settings:write' },
-  { href: '/admin/utilisateurs', label: 'Utilisateurs', group: 'Site', permission: 'users:manage' },
-];
-
 export default async function PanelLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
-  const links = LINKS.filter((l) => !l.permission || can(user.role, l.permission)).map(({ href, label, group }) => ({ href, label, group }));
-  // Module de veille : droits propres au module, attribués depuis ses paramètres.
-  if (await hasVeille(user, 'veille:read')) links.splice(2, 0, { href: '/admin/veille', label: 'Veille et prospection', group: 'Suivi' });
-  // Espace client : droits propres au module, attribués depuis ses paramètres.
-  if (await hasEc(user, 'ec:read')) links.splice(links.findIndex((l) => l.href === '/admin/demandes') + 1 || 1, 0, { href: '/admin/espace-client', label: 'Espace client', group: 'Suivi' });
+  // Droits résolus côté serveur (rôles du back-office, droits propres à la veille et à l'espace client).
+  const granted = new Map<string, boolean>();
+  for (const p of menuPermissions(ADMIN_MENU)) {
+    const key = permissionKey(p);
+    if (granted.has(key)) continue;
+    granted.set(key, 'core' in p ? can(user.role, p.core) : 'veille' in p ? await hasVeille(user, p.veille) : await hasEc(user, p.ec));
+  }
+  const menu = resolveMenu(ADMIN_MENU, (p: MenuPermission) => granted.get(permissionKey(p)) === true);
+  const initialOpen = parseOpenCookie((await cookies()).get(MENU_COOKIE)?.value);
   return (
     <div className="min-h-dvh bg-mist lg:flex">
-      <AdminNav links={links} user={{ name: user.name, roleLabel: ROLE_LABELS[user.role] }} logout={logoutAction} />
+      <AdminNav menu={menu} initialOpen={initialOpen} user={{ name: user.name, roleLabel: ROLE_LABELS[user.role] }} logout={logoutAction} />
       <div className="min-w-0 flex-1 px-4 py-6 sm:px-8 sm:py-8">
         <div className="mx-auto max-w-6xl">{children}</div>
       </div>

@@ -5,7 +5,7 @@ import { redirect } from 'next/navigation';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '@/lib/db';
-import { leadEvents, leads, leadStatusEnum } from '@/lib/db/schema';
+import { clientOnboardings, leadEvents, leads, leadStatusEnum } from '@/lib/db/schema';
 import { assertPermission, AuthError } from '@/lib/auth/session';
 import { anonymizedValues } from '@/lib/leads/service';
 import type { ActionResult } from './action-result';
@@ -26,6 +26,11 @@ export async function updateLeadStatusAction(leadId: string, _: ActionResult, fo
   const [lead] = await db.select({ status: leads.status, anonymizedAt: leads.anonymizedAt }).from(leads).where(eq(leads.id, leadId));
   if (!lead) return { ok: false, message: 'Demande introuvable.' };
   if (lead.status === status.data && !note) return { ok: true, message: 'Statut inchangé.' };
+  // « Gagné » = dossier réellement finalisé : il passe par la finalisation (conditions, contrat, client).
+  if (status.data === 'won' && lead.status !== 'won') {
+    const [ob] = await db.select({ id: clientOnboardings.id }).from(clientOnboardings).where(eq(clientOnboardings.leadId, leadId));
+    if (!ob) return { ok: false, message: 'Le statut « Gagné » s’applique depuis « Finaliser le contrat », une fois toutes les conditions réunies.' };
+  }
   await db.transaction(async (tx) => {
     await tx.update(leads).set({ status: status.data, lastActivityAt: new Date() }).where(eq(leads.id, leadId));
     await tx.insert(leadEvents).values({

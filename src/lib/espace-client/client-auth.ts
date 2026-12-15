@@ -53,23 +53,50 @@ export async function destroyOtherClientSessions(clientId: string, keepId?: stri
   await db.delete(clientSessions).where(keepId ? and(eq(clientSessions.clientId, clientId), ne(clientSessions.id, keepId)) : eq(clientSessions.clientId, clientId));
 }
 
-/** Client connecté, vérifié en base à chaque requête : un compte suspendu perd l'accès immédiatement. */
-export const getCurrentClient = cache(async (): Promise<ClientUser | null> => {
+/** Session client brute (y compris un compte qui doit encore changer son mot de passe temporaire). */
+const getSessionClient = cache(async () => {
   const id = await currentSessionId();
   if (!id) return null;
   const [row] = await db
-    .select({ id: clientAccounts.id, email: clientAccounts.email, firstName: clientAccounts.firstName, lastName: clientAccounts.lastName, status: clientAccounts.status })
+    .select({
+      id: clientAccounts.id,
+      email: clientAccounts.email,
+      firstName: clientAccounts.firstName,
+      lastName: clientAccounts.lastName,
+      status: clientAccounts.status,
+      mustChangePassword: clientAccounts.mustChangePassword,
+    })
     .from(clientSessions)
     .innerJoin(clientAccounts, eq(clientAccounts.id, clientSessions.clientId))
     .where(and(eq(clientSessions.id, id), gt(clientSessions.expiresAt, new Date())));
   if (!row || row.status !== 'active') return null;
+  return row;
+});
+
+/**
+ * Client connecté, vérifié en base à chaque requête : un compte suspendu perd l'accès
+ * immédiatement, et un compte au mot de passe temporaire n'accède à rien d'autre que la page
+ * de changement de mot de passe (null ici : pages, fichiers et actions sont refusés).
+ */
+export const getCurrentClient = cache(async (): Promise<ClientUser | null> => {
+  const row = await getSessionClient();
+  if (!row || row.mustChangePassword) return null;
   return { id: row.id, email: row.email, firstName: row.firstName, lastName: row.lastName };
 });
 
 export async function requireClient(): Promise<ClientUser> {
   const c = await getCurrentClient();
-  if (!c) redirect('/espace-client/connexion');
-  return c;
+  if (c) return c;
+  if ((await getSessionClient())?.mustChangePassword) redirect('/espace-client/premiere-connexion');
+  redirect('/espace-client/connexion');
+}
+
+/** Page de première connexion : réservée à une session dont le mot de passe doit être changé. */
+export async function requirePasswordChangeClient(): Promise<ClientUser> {
+  const row = await getSessionClient();
+  if (!row) redirect('/espace-client/connexion');
+  if (!row.mustChangePassword) redirect('/espace-client');
+  return { id: row.id, email: row.email, firstName: row.firstName, lastName: row.lastName };
 }
 
 export async function assertClient(): Promise<ClientUser> {

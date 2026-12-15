@@ -5,7 +5,9 @@ import { z } from 'zod';
 import { db } from '@/lib/db';
 import { claims, clientAccounts, clientCompanyLinks, clientFiles, contracts, insuredCompanies, leads, partnerExternalRefs, partners } from '@/lib/db/schema';
 import { hasEc, requireEc } from '@/lib/espace-client/server';
-import { CLIENT_STATUS_LABELS, DECLARATION_STATE_LABELS } from '@/lib/espace-client/config';
+import { DECLARATION_STATE_LABELS } from '@/lib/espace-client/config';
+import { accountStateLabel, EMAIL_STATUS_LABELS } from '@/lib/espace-client/activation';
+import { resendInvitationAction, resetAccessAction } from '@/lib/espace-client/actions/admin-onboarding';
 import { addExternalRef, linkCompany, removeExternalRef, sendActivationLink, setClientStatus, syncContractsNow, unlinkCompany, updateClientAccount } from '@/lib/espace-client/actions/admin-clients';
 import { ActionForm } from '@/components/admin/ActionForm';
 import { RunButton } from '@/components/admin/veille/parts';
@@ -27,8 +29,9 @@ export default async function ClientPage({ params }: PageProps<'/admin/espace-cl
   const [allCompanies, contractRows, claimRows, refs, files, partnerList, lead, canClients, canContracts] = await Promise.all([
     db.select({ id: insuredCompanies.id, name: insuredCompanies.name }).from(insuredCompanies).orderBy(insuredCompanies.name).limit(1000),
     db
-      .select({ id: contracts.id, number: contracts.number, productLabel: contracts.productLabel, insurerName: contracts.insurerName, status: contracts.status, expiryDate: contracts.expiryDate })
+      .select({ id: contracts.id, number: contracts.number, productLabel: contracts.productLabel, insurerName: contracts.insurerName, status: contracts.status, expiryDate: contracts.expiryDate, partner: partners.name })
       .from(contracts)
+      .leftJoin(partners, eq(partners.id, contracts.partnerId))
       .where(companyIds.length ? or(eq(contracts.clientId, id), inArray(contracts.companyId, companyIds)) : eq(contracts.clientId, id)),
     db.select().from(claims).where(eq(claims.clientId, id)).orderBy(desc(claims.createdAt)),
     db
@@ -42,7 +45,9 @@ export default async function ClientPage({ params }: PageProps<'/admin/espace-cl
     hasEc(user, 'ec:clients'),
     hasEc(user, 'ec:contracts'),
   ]);
-  const st = CLIENT_STATUS_LABELS[c.status];
+  const st = accountStateLabel(c);
+  const welcome = EMAIL_STATUS_LABELS[c.welcomeEmailStatus] ?? { label: c.welcomeEmailStatus, tone: '' };
+  const providers = [...new Set(contractRows.flatMap((k) => [k.insurerName, k.partner]).filter((x): x is string => Boolean(x)))];
   const name = [c.firstName, c.lastName].filter(Boolean).join(' ') || c.email;
   return (
     <>
@@ -51,7 +56,7 @@ export default async function ClientPage({ params }: PageProps<'/admin/espace-cl
         back={{ href: '/admin/espace-client/clients', label: 'Clients' }}
         description={
           <>
-            {c.email} · <Badge tone={st?.tone}>{st?.label ?? c.status}</Badge>
+            {c.email} · <Badge tone={st.tone}>{st.label}</Badge>
             {c.emailVerifiedAt ? ' · e-mail vérifié' : ''} · dernière connexion : {dateFr(c.lastLoginAt)}
           </>
         }
@@ -67,6 +72,32 @@ export default async function ClientPage({ params }: PageProps<'/admin/espace-cl
       />
       {c.status === 'suspended' && c.suspendedReason && <p className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-err">Motif de suspension : {c.suspendedReason}</p>}
       <div className="grid gap-6 lg:grid-cols-2">
+        <Card title="Accès à l’espace client" className="lg:col-span-2">
+          <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
+            <div><dt className="inline text-muted">Statut du compte : </dt><dd className="inline"><Badge tone={st.tone}>{st.label}</Badge></dd></div>
+            <div><dt className="inline text-muted">Compte créé le : </dt><dd className="inline">{dateFr(c.createdAt)}</dd></div>
+            <div>
+              <dt className="inline text-muted">E-mail de bienvenue : </dt>
+              <dd className="inline"><Badge tone={welcome.tone}>{welcome.label}</Badge>{c.welcomeEmailSentAt ? ` le ${dateFr(c.welcomeEmailSentAt)}` : ''}</dd>
+            </div>
+            <div>
+              <dt className="inline text-muted">Changement du mot de passe : </dt>
+              <dd className="inline">{c.mustChangePassword ? `obligatoire, non effectué${c.tempPasswordExpiresAt ? ` (mot de passe temporaire valable jusqu’au ${dateFr(c.tempPasswordExpiresAt)})` : ''}` : c.passwordChangedAt ? `effectué le ${dateFr(c.passwordChangedAt)}` : c.passwordHash ? 'mot de passe choisi par le client' : 'aucun mot de passe'}</dd>
+            </div>
+            <div><dt className="inline text-muted">Première connexion : </dt><dd className="inline">{dateFr(c.firstLoginAt)}</dd></div>
+            <div><dt className="inline text-muted">Dernière connexion : </dt><dd className="inline">{dateFr(c.lastLoginAt)}</dd></div>
+            <div><dt className="inline text-muted">Contrats associés : </dt><dd className="inline">{contractRows.length ? contractRows.map((k) => k.number ?? 'sans numéro').join(', ') : 'aucun'}</dd></div>
+            <div><dt className="inline text-muted">Fournisseurs d’assurance : </dt><dd className="inline">{providers.length ? providers.join(', ') : '—'}</dd></div>
+          </dl>
+          {c.welcomeEmailError && c.welcomeEmailStatus !== 'sent' && <p className="mt-2 text-xs text-err">{c.welcomeEmailError}</p>}
+          {canClients && c.status === 'active' && (
+            <div className="mt-3 flex flex-wrap gap-2">
+              {c.mustChangePassword && <RunButton action={resendInvitationAction.bind(null, c.id)}>Renvoyer une invitation sécurisée</RunButton>}
+              <RunButton action={resetAccessAction.bind(null, c.id)}>Réinitialiser l’accès</RunButton>
+            </div>
+          )}
+          <p className="mt-2 text-xs text-muted">Le mot de passe du client n’est jamais visible : seuls des mots de passe temporaires, envoyés directement par e-mail, peuvent être générés.</p>
+        </Card>
         <Card title="Identité">
           {canClients ? (
             <ActionForm action={updateClientAccount}>

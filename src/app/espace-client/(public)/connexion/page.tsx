@@ -33,7 +33,7 @@ export default async function ConnexionPage() {
               Créer un compte
             </Link>
           ) : (
-            <p className="text-muted">Votre accès est créé par le cabinet : vous recevez un lien d’activation par e-mail.</p>
+            <p className="text-muted">Votre accès est créé par le cabinet : vos identifiants vous sont envoyés par e-mail.</p>
           )}
         </div>
       </AuthCard>

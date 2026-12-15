@@ -6,10 +6,10 @@
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { after } from 'next/server';
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '@/lib/db';
-import { claimDocumentRequests, clientAccounts, clientFiles, clientNotifications, claimMessages } from '@/lib/db/schema';
+import { claimDocumentRequests, clientAccounts, clientFiles, clientNotifications, clientSessions, claimMessages } from '@/lib/db/schema';
 import type { ActionResult } from '@/lib/admin/action-result';
 import { hashPassword, PASSWORD_MIN_LENGTH, verifyPassword } from '@/lib/auth/password';
 import { rateLimit } from '@/lib/security/rate-limit';
@@ -72,8 +72,47 @@ export async function clientLogin(_: ActionResult, fd: FormData): Promise<Action
   if (!acc || !valid) return fail('Identifiants invalides.');
   if (acc.status === 'suspended') return fail('Ce compte est suspendu. Contactez le cabinet.');
   if (acc.status !== 'active') return fail('Ce compte n’est pas encore activé : utilisez le lien d’activation reçu.');
-  await db.update(clientAccounts).set({ lastLoginAt: new Date() }).where(eq(clientAccounts.id, acc.id));
+  const now = new Date();
+  if (acc.mustChangePassword && acc.tempPasswordExpiresAt && acc.tempPasswordExpiresAt < now) {
+    return fail('Votre mot de passe temporaire a expiré. Utilisez « Mot de passe oublié » pour en choisir un nouveau, ou contactez le cabinet.');
+  }
+  await db.update(clientAccounts).set({ lastLoginAt: now, firstLoginAt: acc.firstLoginAt ?? now }).where(eq(clientAccounts.id, acc.id));
   await createClientSession(acc.id);
+  redirect(acc.mustChangePassword ? '/espace-client/premiere-connexion' : '/espace-client');
+}
+
+/**
+ * Première connexion avec un mot de passe temporaire : choix obligatoire d'un mot de passe
+ * personnel. Le mot de passe temporaire devient immédiatement inutilisable.
+ */
+export async function setInitialPassword(_: ActionResult, fd: FormData): Promise<ActionResult> {
+  const id = await currentSessionId();
+  if (!id) return fail('Session expirée : reconnectez-vous.');
+  const [row] = await db
+    .select({ acc: clientAccounts })
+    .from(clientSessions)
+    .innerJoin(clientAccounts, eq(clientAccounts.id, clientSessions.clientId))
+    .where(and(eq(clientSessions.id, id), gt(clientSessions.expiresAt, new Date())));
+  const acc = row?.acc;
+  if (!acc || acc.status !== 'active') return fail('Session expirée : reconnectez-vous.');
+  if (!acc.mustChangePassword) redirect('/espace-client');
+  if (!(await rateLimit(`ec-pw:${acc.id}`, 5, 900))) return fail('Trop de tentatives. Réessayez dans 15 minutes.');
+  const pw = String(fd.get('password') ?? '');
+  const errors = passwordErrors(pw, String(fd.get('confirm') ?? ''));
+  if (acc.passwordHash && pw && (await verifyPassword(pw, acc.passwordHash))) errors.push('Choisissez un mot de passe différent du mot de passe temporaire.');
+  if (fd.get('consent') !== 'on') errors.push('Veuillez accepter le traitement de vos données pour utiliser votre espace client.');
+  if (errors.length) return fail('Formulaire incomplet.', errors);
+  const now = new Date();
+  const [done] = await db
+    .update(clientAccounts)
+    .set({ passwordHash: await hashPassword(pw), mustChangePassword: false, tempPasswordExpiresAt: null, passwordChangedAt: now, emailVerifiedAt: acc.emailVerifiedAt ?? now, updatedAt: now })
+    .where(and(eq(clientAccounts.id, acc.id), eq(clientAccounts.mustChangePassword, true)))
+    .returning({ id: clientAccounts.id });
+  if (done) {
+    await destroyOtherClientSessions(acc.id, id);
+    await notifyClient(acc.id, 'account_activated', {});
+    await ecLog('info', 'compte', 'Mot de passe temporaire remplacé à la première connexion', { data: { clientId: acc.id } });
+  }
   redirect('/espace-client');
 }
 
@@ -179,7 +218,10 @@ export async function resetPassword(_: ActionResult, fd: FormData): Promise<Acti
   if (errors.length) return fail('Formulaire incomplet.', errors);
   const row = await consumeClientToken(str(fd, 'token'), 'password_reset');
   if (!row) return fail('Ce lien de réinitialisation n’est plus valable.');
-  await db.update(clientAccounts).set({ passwordHash: await hashPassword(pw), updatedAt: new Date() }).where(and(eq(clientAccounts.id, row.clientId), eq(clientAccounts.status, 'active')));
+  await db
+    .update(clientAccounts)
+    .set({ passwordHash: await hashPassword(pw), mustChangePassword: false, tempPasswordExpiresAt: null, passwordChangedAt: new Date(), updatedAt: new Date() })
+    .where(and(eq(clientAccounts.id, row.clientId), eq(clientAccounts.status, 'active')));
   await destroyOtherClientSessions(row.clientId);
   return { ok: true, message: 'Mot de passe modifié. Vous pouvez vous connecter.' };
 }
@@ -210,7 +252,7 @@ export async function changePassword(_: ActionResult, fd: FormData): Promise<Act
     const pw = String(fd.get('password') ?? '');
     const errors = passwordErrors(pw, String(fd.get('confirm') ?? ''));
     if (errors.length) return fail('Formulaire incomplet.', errors);
-    await db.update(clientAccounts).set({ passwordHash: await hashPassword(pw), updatedAt: new Date() }).where(eq(clientAccounts.id, me.id));
+    await db.update(clientAccounts).set({ passwordHash: await hashPassword(pw), passwordChangedAt: new Date(), updatedAt: new Date() }).where(eq(clientAccounts.id, me.id));
     await destroyOtherClientSessions(me.id, await currentSessionId());
     return { ok: true, message: 'Mot de passe modifié. Vos autres sessions ont été fermées.' };
   } catch (e) {

@@ -29,6 +29,13 @@
       "when": 1797275924532,
       "tag": "0003_espace_client",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797337415999,
+      "tag": "0004_espace_client_activation",
+      "breakpoints": true
     }
   ]
 }

@@ -11,6 +11,8 @@ import { eventLabel } from '@/lib/veille/types';
 import { addLeadNoteAction, anonymizeLeadAction, deleteLeadAction, updateLeadStatusAction } from '@/lib/admin/lead-actions';
 import { ActionForm, DangerButton } from '@/components/admin/ActionForm';
 import { Badge, Card, PageHeader } from '@/components/admin/ui';
+import { LeadFinalization } from '@/components/admin/espace-client/LeadFinalization';
+import { hasEc } from '@/lib/espace-client/server';
 
 const EVENT_LABELS = {
   created: 'Demande reçue',
@@ -49,6 +51,7 @@ export default async function LeadPage(props: PageProps<'/admin/demandes/[id]'>)
 
   const canWrite = can(user.role, 'leads:write');
   const canDelete = can(user.role, 'leads:delete');
+  const canManageClients = (await hasEc(user, 'ec:clients')) && (await hasEc(user, 'ec:contracts'));
   const steps = lead.formSnapshot ?? [];
   const known = new Set(steps.flatMap((s) => s.fields.map((f) => f.key)));
   const extra = Object.entries(lead.data).filter(([k]) => !known.has(k));
@@ -153,6 +156,7 @@ export default async function LeadPage(props: PageProps<'/admin/demandes/[id]'>)
         </div>
 
         <div className="grid content-start gap-5">
+          <LeadFinalization lead={lead} canFinalize={canWrite && canManageClients} canManageClients={canManageClients} />
           {canWrite && !lead.anonymizedAt && (
             <Card title="Suivi">
               <ActionForm action={updateLeadStatusAction.bind(null, lead.id)} submitLabel="Mettre à jour" inlineSubmit submitClassName="btn btn-sm mt-3 w-full">
@@ -160,6 +164,7 @@ export default async function LeadPage(props: PageProps<'/admin/demandes/[id]'>)
                 <select id="status" name="status" defaultValue={lead.status} className="field-input mt-1 min-h-10 py-2 text-sm">
                   {LEAD_STATUSES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
                 </select>
+                {lead.status !== 'won' && <p className="mt-1 text-xs text-muted">« Gagné » s’applique depuis la finalisation du contrat.</p>}
                 <label className="mt-3 block text-sm font-semibold" htmlFor="status-note">Commentaire (facultatif)</label>
                 <textarea id="status-note" name="note" rows={2} className="field-input mt-1 text-sm" />
               </ActionForm>
