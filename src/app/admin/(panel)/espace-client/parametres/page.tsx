@@ -91,6 +91,13 @@ export default async function EcSettingsPage() {
               </label>
             </div>
           </Card>
+          <Card title="Comptes créés à la finalisation d’un contrat">
+            <label className="block max-w-xs">
+              <span className="field-label">Validité du mot de passe temporaire (heures)</span>
+              <input name="tempPasswordHours" type="number" min={1} max={720} defaultValue={s.account.tempPasswordHours} className="field-input" />
+            </label>
+            <p className="mt-2 text-xs text-muted">Passé ce délai, le client utilise « Mot de passe oublié » ou le cabinet réinitialise son accès.</p>
+          </Card>
         </div>
       </ActionForm>
 

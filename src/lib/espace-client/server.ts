@@ -52,8 +52,14 @@ export async function ecLog(
   }
 }
 
-/** URL absolue du site (liens des e-mails). */
+/**
+ * URL publique du site (liens des e-mails), issue de la configuration : NEXT_PUBLIC_SITE_URL,
+ * sinon le domaine de production déclaré sur Vercel, sinon l'URL du déploiement.
+ */
 export function siteBaseUrl(): string {
-  const env = process.env.NEXT_PUBLIC_SITE_URL || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'http://localhost:3000');
+  const env =
+    process.env.NEXT_PUBLIC_SITE_URL ||
+    (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : '') ||
+    (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'http://localhost:3000');
   return env.replace(/\/+$/, '');
 }

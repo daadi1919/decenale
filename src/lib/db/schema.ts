@@ -277,6 +277,11 @@ export const leads = pgTable(
     partnerId: uuid('partner_id').references(() => partners.id, { onDelete: 'set null' }),
     lastActivityAt: timestamp('last_activity_at', { withTimezone: true }).notNull().defaultNow(),
     anonymizedAt: timestamp('anonymized_at', { withTimezone: true }),
+    /**
+     * Conditions de finalisation attestées par le cabinet avant le passage à « Gagné »
+     * (dossier complet, pièces reçues, signature, validation du partenaire) : date et auteur.
+     */
+    finalization: jsonb('finalization').$type<Record<string, { at: string; by: string | null }>>().notNull().default({}),
     ...timestamps,
   },
   (t) => [
@@ -1012,6 +1017,17 @@ export const clientAccounts = pgTable(
     /** Nouvelle adresse en attente de vérification. */
     pendingEmail: text('pending_email'),
     lastLoginAt: timestamp('last_login_at', { withTimezone: true }),
+    /** Première connexion réussie (mot de passe temporaire ou définitif). */
+    firstLoginAt: timestamp('first_login_at', { withTimezone: true }),
+    /** Mot de passe temporaire en place : changement obligatoire avant tout accès. */
+    mustChangePassword: boolean('must_change_password').notNull().default(false),
+    /** Fin de validité du mot de passe temporaire (seul son hash est stocké, dans password_hash). */
+    tempPasswordExpiresAt: timestamp('temp_password_expires_at', { withTimezone: true }),
+    passwordChangedAt: timestamp('password_changed_at', { withTimezone: true }),
+    /** E-mail de bienvenue (ou d'invitation renvoyée) : none | sending | sent | failed | not_configured */
+    welcomeEmailStatus: text('welcome_email_status').notNull().default('none'),
+    welcomeEmailSentAt: timestamp('welcome_email_sent_at', { withTimezone: true }),
+    welcomeEmailError: text('welcome_email_error'),
     suspendedReason: text('suspended_reason'),
     /** Rapprochement facultatif avec une demande commerciale existante (sans conversion automatique). */
     leadId: uuid('lead_id').references(() => leads.id, { onDelete: 'set null' }),
@@ -1207,10 +1223,13 @@ export const contracts = pgTable(
     raw: jsonb('raw').$type<Record<string, unknown>>(),
     source: text('source').notNull().default('manual'),
     lastSyncedAt: timestamp('last_synced_at', { withTimezone: true }),
+    /** Demande commerciale finalisée à l'origine du contrat (un seul contrat par demande). */
+    leadId: uuid('lead_id').references(() => leads.id, { onDelete: 'set null' }),
     ...timestamps,
   },
   (t) => [
     uniqueIndex('contracts_partner_external_uq').on(t.partnerId, t.externalId).where(sql`${t.externalId} is not null`),
+    uniqueIndex('contracts_lead_uq').on(t.leadId).where(sql`${t.leadId} is not null`),
     index('contracts_company_idx').on(t.companyId),
   ],
 );
@@ -1228,6 +1247,39 @@ export const contractHistory = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('contract_history_contract_idx').on(t.contractId, t.createdAt)],
+);
+
+/**
+ * Finalisation d'une demande gagnée : une ligne par demande (idempotence), qui relie le
+ * compte client, l'entreprise et le contrat créés ou retrouvés, et trace l'e-mail envoyé.
+ * Aucune donnée d'authentification n'y est enregistrée.
+ */
+export const clientOnboardings = pgTable(
+  'client_onboardings',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    leadId: uuid('lead_id')
+      .notNull()
+      .unique()
+      .references(() => leads.id, { onDelete: 'cascade' }),
+    clientId: uuid('client_id').references(() => clientAccounts.id, { onDelete: 'set null' }),
+    companyId: uuid('company_id').references(() => insuredCompanies.id, { onDelete: 'set null' }),
+    contractId: uuid('contract_id').references(() => contracts.id, { onDelete: 'set null' }),
+    /** new_account | existing_account */
+    mode: text('mode').notNull(),
+    /** completed | identity_check (compte existant à confirmer par le cabinet) */
+    status: text('status').notNull(),
+    /** welcome | contract_added */
+    emailKind: text('email_kind').notNull(),
+    /** pending | sending | sent | failed | not_configured */
+    emailStatus: text('email_status').notNull().default('pending'),
+    emailSentAt: timestamp('email_sent_at', { withTimezone: true }),
+    emailError: text('email_error'),
+    emailAttempts: integer('email_attempts').notNull().default(0),
+    createdById: uuid('created_by_id').references(() => users.id, { onDelete: 'set null' }),
+    ...timestamps,
+  },
+  (t) => [index('client_onboardings_client_idx').on(t.clientId)],
 );
 
 export const questionnaires = pgTable('questionnaires', {
@@ -1595,6 +1647,7 @@ export type ClientAccount = typeof clientAccounts.$inferSelect;
 export type InsuredCompany = typeof insuredCompanies.$inferSelect;
 export type Partner = typeof partners.$inferSelect;
 export type Contract = typeof contracts.$inferSelect;
+export type ClientOnboarding = typeof clientOnboardings.$inferSelect;
 export type Claim = typeof claims.$inferSelect;
 export type ClaimMessage = typeof claimMessages.$inferSelect;
 export type ClientFile = typeof clientFiles.$inferSelect;

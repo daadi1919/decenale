@@ -80,6 +80,13 @@ export const ecSettingsSchema = z.object({
       httpTimeoutSeconds: z.coerce.number().int().min(5).max(120).catch(30),
     })
     .catch({ sliceSeconds: 240, jobMaxAttempts: 5, httpTimeoutSeconds: 30 }),
+  /** Comptes créés automatiquement à la finalisation d'une demande gagnée. */
+  account: z
+    .object({
+      /** Durée de validité du mot de passe temporaire (heures). */
+      tempPasswordHours: z.coerce.number().int().min(1).max(720).catch(72),
+    })
+    .catch({ tempPasswordHours: 72 }),
 });
 export type EcSettings = z.infer<typeof ecSettingsSchema>;
 

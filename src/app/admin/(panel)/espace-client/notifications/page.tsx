@@ -3,7 +3,8 @@ import { db } from '@/lib/db';
 import { clientAccounts, clientNotifications, notificationTemplates } from '@/lib/db/schema';
 import { requireEc } from '@/lib/espace-client/server';
 import { NOTIFICATION_EVENTS } from '@/lib/espace-client/config';
-import { saveNotificationTemplate } from '@/lib/espace-client/actions/admin-settings';
+import { saveAccountEmailTemplate, saveNotificationTemplate } from '@/lib/espace-client/actions/admin-settings';
+import { ACCOUNT_EMAILS, ACCOUNT_EMAIL_VARIABLES } from '@/lib/espace-client/activation';
 import { ActionForm } from '@/components/admin/ActionForm';
 import { Badge, Card, PageHeader, Table, td } from '@/components/admin/ui';
 import { dateFr } from '@/components/admin/espace-client/parts';
@@ -57,6 +58,31 @@ export default async function NotificationsAdminPage() {
                     <textarea name="body" rows={2} defaultValue={t?.body ?? ''} className="field-input" />
                   </label>
                 </div>
+              </ActionForm>
+            </Card>
+          );
+        })}
+      </div>
+      <h2 className="mt-8 mb-1 text-lg font-extrabold">E-mails de compte</h2>
+      <p className="mb-3 text-sm text-muted">
+        Envoyés automatiquement à la finalisation d’un contrat ou par le cabinet, avec le nom commercial, le logo et les coordonnées des paramètres du site, et un bouton « Accéder à mon espace client ». Variables :{' '}
+        {ACCOUNT_EMAIL_VARIABLES.map((v) => <code key={v} className="mr-1">{v}</code>)}. Laissez les champs vides pour revenir au texte par défaut.
+      </p>
+      <div className="grid gap-4 lg:grid-cols-3">
+        {ACCOUNT_EMAILS.map((e) => {
+          const t = templates.find((x) => x.event === e.event);
+          return (
+            <Card key={e.event} title={e.label}>
+              <ActionForm action={saveAccountEmailTemplate} submitLabel="Enregistrer">
+                <input type="hidden" name="event" value={e.event} />
+                <label className="block">
+                  <span className="field-label">Objet</span>
+                  <input name="subject" defaultValue={t?.subject ?? ''} placeholder={e.subject} className="field-input" />
+                </label>
+                <label className="mt-2 block">
+                  <span className="field-label">Texte (obligatoire : {e.required.join(', ')})</span>
+                  <textarea name="body" rows={12} defaultValue={t?.body ?? e.body} className="field-input text-sm" />
+                </label>
               </ActionForm>
             </Card>
           );

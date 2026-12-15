@@ -6,6 +6,7 @@ import { ecJobs, notificationTemplates } from '@/lib/db/schema';
 import type { ActionResult } from '@/lib/admin/action-result';
 import { AuthError, getCurrentUser } from '@/lib/auth/session';
 import { EC_PERMISSION_VALUES, ecSettingsSchema, FILE_MIMES, NOTIFICATION_EVENTS, type EcPermission } from '../config';
+import { ACCOUNT_EMAILS, missingRequiredVariables, type AccountEmailEvent } from '../activation';
 import { retryJob } from '../processing';
 import { ecLog, getEcSettings, saveEcSettings } from '../server';
 import { all, bool, done, fail, guard, isUuid, processAfterResponse, refresh, str } from './admin-common';
@@ -26,6 +27,7 @@ export async function saveEcSettingsAction(_: ActionResult, fd: FormData): Promi
     },
     validationText: str(fd, 'validationText'),
     technical: { sliceSeconds: str(fd, 'sliceSeconds'), jobMaxAttempts: str(fd, 'jobMaxAttempts'), httpTimeoutSeconds: str(fd, 'httpTimeoutSeconds') },
+    account: { tempPasswordHours: str(fd, 'tempPasswordHours') },
   });
   const before = await getEcSettings();
   await saveEcSettings(next);
@@ -44,6 +46,25 @@ export async function saveNotificationTemplate(_: ActionResult, fd: FormData): P
   refresh('/admin/espace-client/notifications');
   const warn = values.email && (!process.env.RESEND_API_KEY || !process.env.NOTIFY_FROM_EMAIL) ? ' L’envoi d’e-mails n’est pas configuré : aucun e-mail ne partira tant qu’il ne l’est pas.' : '';
   return done(`Modèle enregistré.${warn}`);
+}
+
+/** Modèles des e-mails de compte (bienvenue, réinitialisation, nouveau contrat). */
+export async function saveAccountEmailTemplate(_: ActionResult, fd: FormData): Promise<ActionResult> {
+  const g = await guard('ec:notifications');
+  if ('error' in g) return g.error;
+  const event = str(fd, 'event') as AccountEmailEvent;
+  if (!ACCOUNT_EMAILS.some((e) => e.event === event)) return fail('Modèle inconnu.');
+  const subject = str(fd, 'subject').slice(0, 300) || null;
+  const body = String(fd.get('body') ?? '').replace(/\r\n/g, '\n').trim().slice(0, 8000) || null;
+  if (body) {
+    const missing = missingRequiredVariables(event, body);
+    if (missing.length) return fail(`Le texte doit contenir : ${missing.join(', ')}.`);
+  }
+  const values = { inApp: false, email: true, subject, body, updatedAt: new Date() };
+  await db.insert(notificationTemplates).values({ event, ...values }).onConflictDoUpdate({ target: notificationTemplates.event, set: values });
+  await ecLog('info', 'parametres', `Modèle d’e-mail « ${event} » modifié par ${g.user.email}`);
+  refresh('/admin/espace-client/notifications');
+  return done(body || subject ? 'Modèle enregistré.' : 'Modèle par défaut rétabli.');
 }
 
 export async function retryJobAction(id: string): Promise<ActionResult> {
