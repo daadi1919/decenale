@@ -42,6 +42,10 @@ export async function recordUsage(ctx: Ctx, sourceKey: string, delta: { requests
   const e = delta.errors ?? 0;
   const n = delta.results ?? 0;
   const d = Math.round(delta.durationMs ?? 0);
+  if (ctx.metrics) {
+    ctx.metrics.requests += r;
+    ctx.metrics.errors += e;
+  }
   try {
     await ctx.db
       .insert(veilleSourceUsage)

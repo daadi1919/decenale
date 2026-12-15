@@ -10,7 +10,7 @@ import { nextRun } from '../schedule';
 import { RateLimitError } from './http';
 import type { Ctx } from './context';
 import { timeLeft, withJob } from './context';
-import { claimJob, enqueueJob, failJob, finishJob, type JobOutcome } from './jobs';
+import { claimJob, enqueueJob, failJob, finishJob, recoverStaleJobs, type JobOutcome } from './jobs';
 import { runCollect } from './collect';
 import { runEnrich } from './enrich';
 import { transferOpportunity } from './transfer';
@@ -87,11 +87,13 @@ export async function scheduleDue(ctx: Ctx): Promise<number> {
 
 export interface TickReport {
   scheduled: number;
+  recovered: { requeued: number; failed: number };
   processed: { id: string; type: string; outcome: string }[];
 }
 
 export async function runTick(ctx: Ctx, opts: { onlyJobId?: string; schedule?: boolean } = {}): Promise<TickReport> {
-  const report: TickReport = { scheduled: 0, processed: [] };
+  const report: TickReport = { scheduled: 0, processed: [], recovered: { requeued: 0, failed: 0 } };
+  report.recovered = await recoverStaleJobs(ctx.db);
   if (opts.schedule !== false) report.scheduled = await scheduleDue(ctx);
   const lease = Math.max(60, ctx.settings.technical.sliceSeconds + 60);
   while (timeLeft(ctx) > 20000) {

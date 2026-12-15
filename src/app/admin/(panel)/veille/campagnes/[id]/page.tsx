@@ -9,6 +9,8 @@ import { CAMPAIGN_STATUSES, CONTACT_KINDS, EVENT_TYPES, JOB_STATUSES, JOB_TYPES,
 import { ActionForm } from '@/components/admin/ActionForm';
 import { RunButton } from '@/components/admin/veille/parts';
 import { Badge, Card, PageHeader } from '@/components/admin/ui';
+import { fmtDateTime, fmtDuration } from '@/lib/veille/format';
+import type { VeilleJob } from '@/lib/db/schema';
 
 const RULE_ROWS = 6;
 const WEEKDAYS = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];
@@ -48,6 +50,80 @@ function RuleRows({ prefix, rules }: { prefix: 'include' | 'exclude'; rules: Rul
         );
       })}
     </div>
+  );
+}
+
+
+type JobStats = Partial<Record<'requests' | 'pages' | 'fetched' | 'stored' | 'duplicates' | 'skipped' | 'people' | 'errors' | 'lookups', number>>;
+interface JobProgressView {
+  stats?: JobStats;
+  current?: { source: string | null; step: string };
+  lastActivityAt?: string;
+  lastError?: { at: string; message: string; source?: string | null } | null;
+  notes?: string[];
+}
+
+/** État réel d'une tâche : une tâche « en cours » sans bail valide n'a plus de processus actif. */
+function jobState(j: VeilleJob, now: number): { label: string; tone: string } {
+  if (j.status === 'running' && j.lockedUntil && j.lockedUntil.getTime() < now)
+    return { label: 'Interrompue — reprise au prochain passage', tone: 'bg-amber-100 text-amber-900' };
+  if (j.status === 'queued' && j.startedAt) return { label: 'En attente du prochain passage', tone: 'bg-slate-100 text-slate-800' };
+  const s = JOB_STATUSES.find((x) => x.value === j.status);
+  return { label: s?.label ?? j.status, tone: s?.tone ?? '' };
+}
+
+function Metric({ k, v }: { k: string; v: React.ReactNode }) {
+  return (
+    <div className="rounded-xl border border-line bg-mist/50 px-3 py-2">
+      <dt className="text-xs text-muted">{k}</dt>
+      <dd className="font-black text-navy">{v}</dd>
+    </div>
+  );
+}
+
+function TechnicalTracking({ job, totals }: { job: VeilleJob; totals: { companies: number; people: number; phones: number; emails: number } }) {
+  const now = Date.now();
+  const p = job.progress as JobProgressView;
+  const st = p.stats ?? {};
+  const n = (v: number | undefined) => (v ?? 0).toLocaleString('fr-FR');
+  const state = jobState(job, now);
+  const end = job.finishedAt?.getTime() ?? now;
+  const lastActivity = p.lastActivityAt ?? job.heartbeatAt?.toISOString() ?? null;
+  const lastError = p.lastError ?? (job.error ? { at: '', message: job.error } : null);
+  return (
+    <Card title="Suivi technique de la collecte" className="mt-6">
+      <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+        <Badge tone={state.tone}>{state.label}</Badge>
+        <span>Lancée le {fmtDateTime(job.startedAt ?? job.createdAt, { seconds: true })}</span>
+        <span className="text-muted">· durée écoulée {job.startedAt ? fmtDuration(end - job.startedAt.getTime()) : '—'}</span>
+        <span className="text-muted">· tentative(s) interrompue(s) ou en erreur : {job.attempts}/{job.maxAttempts}</span>
+      </div>
+      <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <Metric k="Requêtes effectuées" v={n(st.requests)} />
+        <Metric k="Pages traitées" v={n(st.pages)} />
+        <Metric k="Entreprises récupérées" v={n(st.fetched)} />
+        <Metric k="Entreprises enregistrées" v={n(st.stored)} />
+        <Metric k="Doublons (déjà en base)" v={n(st.duplicates)} />
+        <Metric k="Hors critères" v={n(st.skipped)} />
+        <Metric k="Dirigeants identifiés" v={`${n(st.people)} (campagne : ${n(totals.people)})`} />
+        <Metric k="Erreurs" v={n(st.errors)} />
+        <Metric k="Téléphones professionnels" v={n(totals.phones)} />
+        <Metric k="E-mails professionnels" v={n(totals.emails)} />
+        <Metric k="Entreprises de la campagne" v={n(totals.companies)} />
+        <Metric k="Consultations par SIREN" v={n(st.lookups)} />
+      </dl>
+      <dl className="mt-3 grid gap-1 text-sm">
+        <div><dt className="inline text-muted">Source actuellement interrogée : </dt><dd className="inline">{p.current?.source ?? '—'}{p.current?.step ? ` · ${p.current.step}` : ''}</dd></div>
+        <div><dt className="inline text-muted">Dernière activité effective : </dt><dd className="inline">{fmtDateTime(lastActivity, { seconds: true })}{lastActivity ? ` (il y a ${fmtDuration(now - new Date(lastActivity).getTime())})` : ''}</dd></div>
+        <div><dt className="inline text-muted">Dernière erreur : </dt><dd className="inline">{lastError ? <span className="text-err">{lastError.at ? `${fmtDateTime(lastError.at, { seconds: true })} — ` : ''}{lastError.message}</span> : 'aucune'}</dd></div>
+      </dl>
+      {p.notes && p.notes.length > 0 && (
+        <ul className="mt-3 list-disc pl-5 text-xs text-muted">
+          {p.notes.map((x) => <li key={x}>{x}</li>)}
+        </ul>
+      )}
+      <p className="mt-3 text-xs text-muted">Heures affichées dans le fuseau Europe/Paris. Téléphones et e-mails proviennent de l’enrichissement, traité séparément de la collecte administrative.</p>
+    </Card>
   );
 }
 
@@ -309,13 +385,18 @@ export default async function CampaignPage(props: PageProps<'/admin/veille/campa
         </Card>
       </ActionForm>
 
+      {data && (() => {
+        const tracked = data.jobs.find((j) => (j.type === 'collect' || j.type === 'sync') && ['running', 'queued', 'paused'].includes(j.status)) ?? data.jobs.find((j) => j.type === 'collect' || j.type === 'sync');
+        return tracked ? <TechnicalTracking job={tracked} totals={data.totals} /> : null;
+      })()}
+
       {data && (
         <Card title="Exécutions" className="mt-6">
           {data.states.length > 0 && (
             <ul className="mb-3 grid gap-1 text-sm">
               {data.states.map((s) => (
                 <li key={s.sourceKey}>
-                  <strong>{s.sourceKey}</strong> : collecte initiale {s.initialDone ? 'terminée' : 'non terminée'} · repère {s.watermark ?? '—'} · dernier succès {s.lastSuccessAt?.toLocaleString('fr-FR') ?? '—'}
+                  <strong>{s.sourceKey}</strong> : collecte initiale {s.initialDone ? 'terminée' : 'non terminée'} · repère {s.watermark ?? '—'} · dernier succès {fmtDateTime(s.lastSuccessAt)}
                   {s.lastError && <span className="text-err"> · {s.lastError}</span>}
                 </li>
               ))}
@@ -327,8 +408,8 @@ export default async function CampaignPage(props: PageProps<'/admin/veille/campa
             <ul className="grid gap-1 text-sm">
               {data.jobs.map((j) => (
                 <li key={j.id} className="flex flex-wrap items-center gap-2">
-                  <Badge tone={JOB_STATUSES.find((s) => s.value === j.status)?.tone}>{label(JOB_STATUSES, j.status)}</Badge>
-                  {label(JOB_TYPES, j.type)} · {j.createdAt.toLocaleString('fr-FR')}
+                  <Badge tone={jobState(j, Date.now()).tone}>{jobState(j, Date.now()).label}</Badge>
+                  {label(JOB_TYPES, j.type)} · {fmtDateTime(j.createdAt, { seconds: true })}
                   <Link className="link" href={`/admin/veille/journaux?tache=${j.id}`}>journal</Link>
                   {j.error && <span className="text-err">{j.error}</span>}
                 </li>

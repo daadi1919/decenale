@@ -18,6 +18,8 @@ export interface Ctx {
   /** Instant (ms) au-delà duquel la tranche en cours doit s'arrêter proprement. */
   deadline: number;
   jobId?: string;
+  /** Compteurs techniques de la tâche en cours (requêtes envoyées, erreurs HTTP ou réseau). */
+  metrics: { requests: number; errors: number };
   fetchImpl: typeof fetch;
   now(): Date;
   log(level: LogLevel, message: string, data?: Record<string, unknown>, sourceKey?: string): Promise<void>;
@@ -30,6 +32,7 @@ export function createCtx(opts: { db: Db; settings: VeilleSettings; workerId: st
     workerId: opts.workerId,
     deadline: Date.now() + opts.budgetMs,
     jobId: opts.jobId,
+    metrics: { requests: 0, errors: 0 },
     fetchImpl: opts.fetchImpl ?? fetch,
     now: () => new Date(),
     async log(level, message, data, sourceKey) {
@@ -45,7 +48,7 @@ export function createCtx(opts: { db: Db; settings: VeilleSettings; workerId: st
 }
 
 export function withJob(ctx: Ctx, jobId: string): Ctx {
-  return { ...ctx, jobId, log: (l, m, d, s) => createCtxLog(ctx, jobId)(l, m, d, s) };
+  return { ...ctx, jobId, metrics: { requests: 0, errors: 0 }, log: (l, m, d, s) => createCtxLog(ctx, jobId)(l, m, d, s) };
 }
 
 function createCtxLog(ctx: Ctx, jobId: string): Ctx['log'] {

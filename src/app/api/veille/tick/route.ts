@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { timingSafeEqual } from 'node:crypto';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { db } from '@/lib/db';
 import { createCtx } from '@/lib/veille/engine/context';
 import { heartbeatWorker } from '@/lib/veille/engine/jobs';
@@ -28,7 +28,8 @@ export async function GET(req: Request) {
   const settings = await getVeilleSettings();
   const workerId = `vercel:${process.env.VERCEL_ENV ?? 'local'}`;
   const budgetMs = Math.min(settings.technical.sliceSeconds, maxDuration - 20) * 1000;
-  const ctx = createCtx({ db, settings, workerId, budgetMs });
+  // Verrou propre à cette invocation : une invocation dépassée ne peut plus écrire sur une tâche reprise ailleurs.
+  const ctx = createCtx({ db, settings, workerId: `${workerId}:${randomUUID().slice(0, 8)}`, budgetMs });
   try {
     const report = await runTick(ctx);
     await heartbeatWorker(db, workerId, 'planifié', { processed: report.processed.length, error: null });

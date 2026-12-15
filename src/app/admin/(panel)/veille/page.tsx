@@ -5,7 +5,7 @@ import { eventLabel } from '@/lib/veille/types';
 import { LEAD_ORIGIN_LABELS } from '@/lib/leads/status';
 import { Badge, Card, Empty, PageHeader } from '@/components/admin/ui';
 
-const fmt = (d: Date | null) => (d ? d.toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—');
+const fmt = (d: Date | null) => (d ? d.toLocaleString('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—');
 
 function Stat({ label, value, href }: { label: string; value: number; href?: string }) {
   const body = (

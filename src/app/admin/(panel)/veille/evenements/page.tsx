@@ -86,7 +86,7 @@ export default async function EventsPage(props: PageProps<'/admin/veille/eveneme
         <Table head={['Détecté le', 'Événement', 'Entreprise', 'Date d’effet', 'Source', 'Traitement']}>
           {rows.map(({ e, company, siren, optOut }) => (
             <tr key={e.id} className="hover:bg-mist/60">
-              <td className={`${td} whitespace-nowrap text-xs text-muted`}>{e.detectedAt.toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' })}</td>
+              <td className={`${td} whitespace-nowrap text-xs text-muted`}>{e.detectedAt.toLocaleString('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' })}</td>
               <td className={td}>
                 <strong>{eventLabel(e.type)}</strong>
                 {e.summary && <div className="text-xs text-muted">{e.summary}</div>}
