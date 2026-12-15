@@ -108,6 +108,7 @@ export const NOTIFICATION_EVENTS = [
   { value: 'document_received', label: 'Réception d’un document', title: 'Document reçu pour votre dossier {reference}' },
   { value: 'partner_response', label: 'Réponse du partenaire', title: 'Nouvelle information du partenaire sur votre dossier {reference}' },
   { value: 'claim_closed', label: 'Clôture du dossier', title: 'Votre dossier {reference} est clôturé' },
+  { value: 'chat_reply', label: 'Réponse d’un conseiller (assistance)', title: 'Un conseiller vous a répondu (conversation {reference})' },
 ] as const;
 export type NotificationEvent = (typeof NOTIFICATION_EVENTS)[number]['value'];
 

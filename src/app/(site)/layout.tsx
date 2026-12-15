@@ -7,9 +7,11 @@ import { CallbackDialog } from '@/components/site/CallbackDialog';
 import { CookieConsent } from '@/components/site/CookieConsent';
 import { JsonLd } from '@/components/site/JsonLd';
 import { FormBlock } from '@/components/site/blocks/FormBlock';
+import { ChatWidget } from '@/components/assistance/ChatWidget';
+import { getChatSettings } from '@/lib/assistance/server';
 
 export default async function SiteLayout({ children }: { children: React.ReactNode }) {
-  const [settings, header, footer] = await Promise.all([getSettings(), getMenu('header'), getMenu('footer')]);
+  const [settings, header, footer, chat] = await Promise.all([getSettings(), getMenu('header'), getMenu('footer'), getChatSettings()]);
   const a = settings.analytics;
   return (
     <>
@@ -25,6 +27,7 @@ export default async function SiteLayout({ children }: { children: React.ReactNo
         </CallbackDialog>
       )}
       <CookieConsent provider={a.provider} ga4Id={a.ga4Id} plausibleDomain={a.plausibleDomain} text={a.consentBannerText} />
+      {chat.channels.public && <ChatWidget label={chat.appearance.botName === 'Assistant' ? 'Une question ?' : chat.appearance.botName} accent={chat.appearance.accent} position={chat.appearance.position} />}
       <JsonLd data={organizationJsonLd(settings)} />
     </>
   );

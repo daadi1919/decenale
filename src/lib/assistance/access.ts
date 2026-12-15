@@ -1,0 +1,74 @@
+import 'server-only';
+/**
+ * Accès aux conversations côté client : un client de l'espace client ne voit que les siennes ;
+ * un visiteur n'accède qu'à celles liées au jeton aléatoire de son cookie (seule l'empreinte
+ * SHA-256 du jeton est stockée). Aucune conversation n'est accessible par sa seule référence.
+ */
+import { createHash, randomBytes } from 'node:crypto';
+import { cookies } from 'next/headers';
+import { and, desc, eq, notInArray } from 'drizzle-orm';
+import { db } from '@/lib/db';
+import { chatConversations, type ChatConversation } from '@/lib/db/schema';
+import { getCurrentClient } from '@/lib/espace-client/client-auth';
+import type { Channel } from './config';
+import { getChatSettings } from './server';
+
+export const VISITOR_COOKIE = 'md_chat';
+const VISITOR_DAYS = 30;
+
+export const hashToken = (t: string) => createHash('sha256').update(t).digest('hex');
+
+export interface ChatActor {
+  channel: Channel;
+  clientId: string | null;
+  visitorHash: string | null;
+}
+
+/** Identifie l'auteur de la requête ; null si le canal est désactivé ou la session absente. */
+export async function resolveActor(channel: Channel, opts: { create?: boolean } = {}): Promise<ChatActor | null> {
+  const settings = await getChatSettings();
+  if (!settings.channels[channel]) return null;
+  if (channel === 'client') {
+    const me = await getCurrentClient();
+    return me ? { channel, clientId: me.id, visitorHash: null } : null;
+  }
+  const jar = await cookies();
+  let token = jar.get(VISITOR_COOKIE)?.value ?? null;
+  if (token && !/^[A-Za-z0-9_-]{43}$/.test(token)) token = null;
+  if (!token) {
+    if (!opts.create) return null;
+    token = randomBytes(32).toString('base64url');
+    jar.set(VISITOR_COOKIE, token, { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', path: '/', maxAge: VISITOR_DAYS * 86400 });
+  }
+  return { channel, clientId: null, visitorHash: hashToken(token) };
+}
+
+const ownership = (a: ChatActor) => (a.clientId ? eq(chatConversations.clientId, a.clientId) : eq(chatConversations.visitorTokenHash, a.visitorHash!));
+
+export async function ownConversation(actor: ChatActor, id: string): Promise<ChatConversation | null> {
+  const [c] = await db
+    .select()
+    .from(chatConversations)
+    .where(and(eq(chatConversations.id, id), eq(chatConversations.channel, actor.channel), ownership(actor)));
+  return c ?? null;
+}
+
+/** Conversation en cours la plus récente (le client la retrouve après rechargement). */
+export async function latestOpenConversation(actor: ChatActor): Promise<ChatConversation | null> {
+  const [c] = await db
+    .select()
+    .from(chatConversations)
+    .where(and(eq(chatConversations.channel, actor.channel), ownership(actor), notInArray(chatConversations.state, ['closed', 'archived'])))
+    .orderBy(desc(chatConversations.lastMessageAt))
+    .limit(1);
+  return c ?? null;
+}
+
+export async function listConversations(actor: ChatActor, limit = 30) {
+  return db
+    .select({ id: chatConversations.id, reference: chatConversations.reference, state: chatConversations.state, subject: chatConversations.subject, lastMessageAt: chatConversations.lastMessageAt })
+    .from(chatConversations)
+    .where(and(eq(chatConversations.channel, actor.channel), ownership(actor), notInArray(chatConversations.state, ['archived'])))
+    .orderBy(desc(chatConversations.lastMessageAt))
+    .limit(limit);
+}

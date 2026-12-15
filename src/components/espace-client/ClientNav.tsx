@@ -8,6 +8,7 @@ const LINKS = [
   { href: '/espace-client/sinistres/nouveau', label: 'Déclarer un sinistre' },
   { href: '/espace-client/sinistres', label: 'Mes sinistres' },
   { href: '/espace-client/echanges', label: 'Mes échanges' },
+  { href: '/espace-client/assistance', label: 'Assistance' },
   { href: '/espace-client/contrats', label: 'Mes contrats' },
   { href: '/espace-client/attestations', label: 'Mes attestations' },
   { href: '/espace-client/documents', label: 'Mes documents' },
@@ -15,13 +16,14 @@ const LINKS = [
   { href: '/espace-client/compte', label: 'Mon compte' },
 ];
 
-export function ClientNav({ unread }: { unread: number }) {
+export function ClientNav({ unread, assistance = false }: { unread: number; assistance?: boolean }) {
   const pathname = usePathname();
-  const active = LINKS.filter((l) => pathname === l.href || (l.href !== '/espace-client' && pathname.startsWith(`${l.href}/`))).sort((a, b) => b.href.length - a.href.length)[0]?.href;
+  const links = LINKS.filter((l) => assistance || l.href !== '/espace-client/assistance');
+  const active = links.filter((l) => pathname === l.href || (l.href !== '/espace-client' && pathname.startsWith(`${l.href}/`))).sort((a, b) => b.href.length - a.href.length)[0]?.href;
   return (
     <nav aria-label="Espace client" className="-mx-1 overflow-x-auto lg:mx-0 lg:overflow-visible">
       <ul className="flex min-w-max gap-1 px-1 lg:min-w-0 lg:flex-col lg:px-0">
-        {LINKS.map((l) => (
+        {links.map((l) => (
           <li key={l.href}>
             <Link
               href={l.href}

@@ -9,6 +9,7 @@ import { rateLimit } from '@/lib/security/rate-limit';
 import { getClientIp, hashIp } from '@/lib/security/request';
 import { createSession, destroySession } from './session';
 import { verifyPassword } from './password';
+import { safeAdminNext } from './next-path';
 
 const loginSchema = z.object({
   email: z.email().max(254).transform((v) => v.trim().toLowerCase()),
@@ -33,7 +34,7 @@ export async function loginAction(_: unknown, formData: FormData): Promise<{ err
 
   await db.update(users).set({ lastLoginAt: new Date() }).where(eq(users.id, user.id));
   await createSession(user.id);
-  redirect('/admin');
+  redirect(safeAdminNext(formData.get('next')));
 }
 
 export async function logoutAction() {
