@@ -3,7 +3,7 @@ import { and, desc, eq, lt, type SQL } from 'drizzle-orm';
 import { db } from '@/lib/db';
 import { chatConversations, chatEvents, users } from '@/lib/db/schema';
 import { requireChat } from '@/lib/assistance/server';
-import { stateInfo } from '@/lib/assistance/config';
+import { eventLabel, stateInfo } from '@/lib/assistance/config';
 import { Empty, PageHeader, Table, td } from '@/components/admin/ui';
 
 export const metadata = { title: 'Journal – Assistance' };
@@ -44,7 +44,7 @@ export default async function JournalPage({ searchParams }: PageProps<'/admin/as
           <option value="">Tous les événements</option>
           {types.map((t) => (
             <option key={t.type} value={t.type}>
-              {t.type}
+              {eventLabel(t.type)}
             </option>
           ))}
         </select>
@@ -60,7 +60,7 @@ export default async function JournalPage({ searchParams }: PageProps<'/admin/as
             <tr key={e.id}>
               <td className={`${td} whitespace-nowrap`}>{e.createdAt.toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'medium' })}</td>
               <td className={td}>
-                {e.type}
+                {eventLabel(e.type)}
                 {e.toState && <span className="block text-xs text-muted">{`${e.fromState ? stateInfo(e.fromState).label : '—'} → ${stateInfo(e.toState).label}`}</span>}
               </td>
               <td className={td}>

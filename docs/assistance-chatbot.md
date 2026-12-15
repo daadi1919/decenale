@@ -131,6 +131,14 @@ Déroulement :
 - **Niveau 2 (supervisé)** : propositions à valider, notamment une réponse de conseiller transformée en connaissance (bouton « Ajouter à la base de connaissances »), une variante ou un synonyme.
 - **L'assistant n'apprend jamais seul qu'un sinistre est couvert, qu'une garantie s'applique ou qu'un tarif est correct.** Toute nouvelle réponse passe par une validation humaine.
 
+Garde-fous complémentaires :
+
+- **Auteurs distincts** : les seuils d'apprentissage automatique (formulations, avis) portent sur des **auteurs distincts** (compte client, sinon empreinte d'adresse, sinon jeton visiteur). Ouvrir plusieurs conversations ne permet pas d'atteindre un seuil seul.
+- **Sensibilité obligatoire** : aucune sensibilité par défaut. Le type d'information (général, démarche, contractuel, tarifaire, réglementaire) doit être choisi explicitement :
+  - à la création ;
+  - à la validation d'une proposition ;
+  - avant la soumission ou la publication d'un brouillon issu d'une question non résolue.
+
 ## 7. Statistiques (méthodes)
 
 Les indicateurs portent sur les conversations **ouvertes pendant la période**. Une donnée absente affiche « — ».
@@ -155,6 +163,13 @@ Les indicateurs portent sur les conversations **ouvertes pendant la période**. 
   - contrôle d'origine sur les requêtes d'écriture. Il bloque les requêtes intersites émises par un navigateur (CSRF), mais pas un client hors navigateur, qui peut forger ses en-têtes : la protection contre les abus repose sur les limites ci-dessous ;
   - limitation de débit, stockée en base, donc commune à toutes les instances : création, 20 par heure et par adresse ; messages, 40 par 5 minutes et par conversation, et 120 par 5 minutes et par adresse ; e-mails de transfert, 5 par heure et par adresse (au-delà : événement `notification_rate_limited`, la conversation reste visible dans la boîte de réception) ;
   - tailles bornées : corps JSON de 2 à 8 Ko, message de 2 000 caractères au plus, identifiants au format UUID.
+- **Traçabilité** : chaque message d'un client ou d'un visiteur porte une trace technique, visible uniquement des collaborateurs dans la conversation :
+  - onglet d'origine (identifiant aléatoire) ;
+  - famille et empreinte du navigateur ;
+  - empreinte d'adresse ;
+  - indicateur de navigateur automatisé ;
+  - appel direct hors widget.
+  Chaque requête d'écriture (message, choix, contact) est aussi journalisée (« Requête du client (trace) » dans le Journal). Aucune adresse IP n'est conservée en clair.
 - **Appareil partagé** : un visiteur anonyme ne reprend automatiquement une conversation que dans les 48 heures suivant son dernier message, sauf si un conseiller la traite.
 - **Conversation clôturée** : toute écriture est refusée (409). Seul un collaborateur peut la rouvrir, et il la prend alors en charge.
 - **Textes** : affichés sans HTML interprété. Un message rappelle de ne communiquer ni mot de passe ni coordonnées bancaires.

@@ -157,7 +157,7 @@ const knowledgeForm = z.object({
   title: z.string().trim().min(3, 'Titre trop court').max(200),
   category: z.string().trim().max(80),
   subcategory: z.string().trim().max(80),
-  kind: z.enum(KNOWLEDGE_KIND_VALUES),
+  kind: z.enum(KNOWLEDGE_KIND_VALUES, { error: 'Choisissez le type (sensibilité) de l’information.' }),
   audience: z.enum(AUDIENCE_VALUES),
   intentId: z.union([z.uuid(), z.literal('')]),
   partnerId: z.union([z.uuid(), z.literal('')]),
@@ -235,6 +235,7 @@ export async function setKnowledgeStatusAction(id: string, status: KnowledgeStat
   if (!KNOWLEDGE_STATUS_VALUES.includes(status)) return fail('Statut inconnu.');
   const [k] = await db.select().from(chatKnowledge).where(eq(chatKnowledge.id, id));
   if (!k) return fail('Connaissance introuvable.');
+  if ((status === 'published' || status === 'pending') && !KNOWLEDGE_KIND_VALUES.includes(k.kind as never)) return fail('Choisissez d’abord le type (sensibilité) de l’information en modifiant la fiche.');
   if (status === 'published') {
     const blocked = await canValidate(g.user, k.kind, k.authorId);
     if (blocked) return fail(blocked);
@@ -394,7 +395,7 @@ export async function unresolvedAction(id: string, command: 'ignore' | 'reopen' 
   if (command === 'draft') {
     const [k] = await db
       .insert(chatKnowledge)
-      .values({ title: u.sample.slice(0, 120), questions: [u.sample], answer: 'À rédiger.', status: 'draft', authorId: g.user.id, source: 'Question non résolue' })
+      .values({ title: u.sample.slice(0, 120), questions: [u.sample], answer: 'À rédiger.', kind: '', status: 'draft', authorId: g.user.id, source: 'Question non résolue' })
       .returning();
     await recordRevision(k!, 'created_from_unresolved', g.user.id);
     await db.update(chatUnresolved).set({ status: 'converted', linkedKnowledgeId: k!.id }).where(eq(chatUnresolved.id, id));

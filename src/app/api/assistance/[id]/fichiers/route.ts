@@ -7,7 +7,7 @@ import { checkUpload, effectiveRules } from '@/lib/espace-client/uploads';
 import { formatBytes } from '@/lib/espace-client/config';
 import { rateLimit } from '@/lib/security/rate-limit';
 import { isSameOrigin } from '@/lib/security/same-origin';
-import { ownConversation, resolveActor } from '@/lib/assistance/access';
+import { ownConversation, requestTrace, resolveActor } from '@/lib/assistance/access';
 import { handleAction, handleUserMessage } from '@/lib/assistance/engine';
 import { conversationView, jsonError } from '@/lib/assistance/view';
 
@@ -50,7 +50,7 @@ export async function POST(req: Request, ctx: RouteContext<'/api/assistance/[id]
     { kind: 'message_attachment', clientId: me.id, companyId: null, contractId: null, claimId: null, questionKey: null, title: 'Pièce jointe (assistance)', filename: check.filename, contentType: check.mime, uploadedBy: 'client', visibleToClient: true },
     buf,
   );
-  await handleUserMessage(conv, `Pièce jointe : ${row.filename}`, { fileId: row.id });
+  await handleUserMessage(conv, `Pièce jointe : ${row.filename}`, { fileId: row.id, trace: { ...(await requestTrace()) } });
   await handleAction(conv, { type: 'files', count: 1 });
   const fresh = (await ownConversation(actor!, conv.id))!;
   return NextResponse.json({ ok: true, conversation: await conversationView(fresh) });

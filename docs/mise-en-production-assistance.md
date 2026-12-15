@@ -199,3 +199,37 @@ Après activation du canal public :
 - [ ] Widget fermé par défaut. Question simple traitée. Aucun score de confiance visible.
 - [ ] Requête POST depuis une autre origine → 403.
 - [ ] Affichage mobile correct (panneau au-dessus du bouton, pas de défilement horizontal).
+
+## 8. Configuration à effectuer lorsque le domaine définitif sera disponible
+
+Tant que le projet tourne sur le domaine temporaire Vercel, aucun e-mail n'est envoyé, et c'est
+normal :
+
+- les transferts vers un conseiller fonctionnent ;
+- les demandes apparaissent dans « Assistance › Conversations », avec le compteur du menu (file d'attente et conversations affectées) ;
+- l'historique de chaque conversation indique « E-mail interne non envoyé (service non configuré) » ;
+- aucune erreur n'est affichée au client et aucune conversation n'est perdue.
+
+En attendant, les conseillers consultent régulièrement le back-office : sans e-mail, ils ne
+reçoivent pas d'alerte.
+
+**Aucune modification de code n'est nécessaire.** Il suffit de modifier la configuration, puis de redéployer.
+
+1. **Domaine** : Vercel › Projet › Settings › Domains : ajouter le domaine et créer les enregistrements DNS indiqués.
+2. **Adresse du site** : définir `NEXT_PUBLIC_SITE_URL=https://<domaine>` (Production).
+   - Les liens des e-mails (vers l'administration) l'utilisent ; sans elle, c'est le domaine de production Vercel.
+   - Le préfixe `NEXT_PUBLIC_` est figé au build : il faut redéployer.
+3. **Messagerie professionnelle et envoi** :
+   - vérifier le domaine chez le fournisseur d'envoi : Resend, déjà intégré, avec les enregistrements DNS SPF et DKIM qu'il fournit ;
+   - créer une clé d'API ;
+   - définir en Production `RESEND_API_KEY` (type « sensible ») et `NOTIFY_FROM_EMAIL` (par ex. `M. Décennale <assistance@<domaine>>`) ;
+   - redéployer.
+   Ces variables servent aussi aux autres modules qui envoient déjà des e-mails (leads, espace client).
+4. **Back-office** :
+   - « Assistance › Équipe et affectation » : adresse de chaque collaborateur et option « reçoit les e-mails » ;
+   - « Paramètres » : adresses de repli et d'escalade ;
+   - « Modèles » : signature.
+5. **Contrôle** :
+   - déclencher une demande de conseiller : l'historique doit indiquer « E-mail interne envoyé » ;
+   - envoyer un e-mail depuis une conversation : statut « accepté par le service d'envoi ».
+6. `CRON_SECRET` est déjà défini en production : rien à faire.

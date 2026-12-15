@@ -124,7 +124,7 @@ function classify(text: string, env: Env): { decision: Decision; candidates: Can
 
 /* ───────────── Point d'entrée : message texte ───────────── */
 
-export async function handleUserMessage(convIn: ChatConversation, rawText: string, opts: { fileId?: string | null } = {}): Promise<void> {
+export async function handleUserMessage(convIn: ChatConversation, rawText: string, opts: { fileId?: string | null; trace?: Record<string, unknown> } = {}): Promise<void> {
   const text = plain(rawText, 2000).trim();
   if (!text && !opts.fileId) return;
   const settings = await getChatSettings();
@@ -141,7 +141,7 @@ export async function handleUserMessage(convIn: ChatConversation, rawText: strin
   }
   if (conv.state === 'closed' || conv.state === 'archived' || conv.state === 'resolved') return;
 
-  await postMessage(conv, { author: conv.clientId ? 'client' : 'visitor', body: text || 'Pièce jointe', kind: opts.fileId ? 'file' : 'text', fileId: opts.fileId ?? null });
+  await postMessage(conv, { author: conv.clientId ? 'client' : 'visitor', body: text || 'Pièce jointe', kind: opts.fileId ? 'file' : 'text', fileId: opts.fileId ?? null, payload: opts.trace ? { trace: opts.trace } : {} });
   await db
     .update(chatConversations)
     .set({ lastUserMessageAt: new Date(), userMessages: conv.userMessages + 1, subject: conv.subject ?? (text.slice(0, 120) || null) })

@@ -47,7 +47,10 @@ export async function KnowledgeForm({ k }: { k?: ChatKnowledge | null }) {
         </label>
         <label className={label}>
           Type d’information
-          <select name="kind" defaultValue={k?.kind ?? 'general'} className={field}>
+          <select name="kind" defaultValue={k?.kind ?? ''} required className={field}>
+            <option value="" disabled>
+              — Choisir la sensibilité —
+            </option>
             {KNOWLEDGE_KINDS.map((x) => (
               <option key={x.value} value={x.value}>
                 {x.label}

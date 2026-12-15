@@ -87,7 +87,7 @@ export async function conversationDetail(id: string) {
     .leftJoin(clientFiles, eq(clientFiles.id, chatMessages.fileId))
     .where(eq(chatMessages.conversationId, id))
     .orderBy(asc(chatMessages.createdAt));
-  const events = await db.select({ e: chatEvents, user: users.name }).from(chatEvents).leftJoin(users, eq(users.id, chatEvents.userId)).where(eq(chatEvents.conversationId, id)).orderBy(desc(chatEvents.createdAt)).limit(60);
+  const events = await db.select({ e: chatEvents, user: users.name }).from(chatEvents).leftJoin(users, eq(users.id, chatEvents.userId)).where(and(eq(chatEvents.conversationId, id), ne(chatEvents.type, 'client_request'))).orderBy(desc(chatEvents.createdAt)).limit(60);
   const history = row.c.clientId
     ? await db
         .select({ id: chatConversations.id, reference: chatConversations.reference, state: chatConversations.state, subject: chatConversations.subject, lastMessageAt: chatConversations.lastMessageAt })

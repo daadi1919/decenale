@@ -322,3 +322,46 @@ export function isOpenAt(hours: ChatSettings['hours'], at: Date): boolean {
   const day = hours.week[idx < 0 ? 0 : idx];
   return Boolean(day?.open && hm >= day.from && hm < day.to);
 }
+
+/** Libellés lisibles des événements (historique d'une conversation et journal). */
+export const EVENT_LABELS: Record<string, string> = {
+  conversation_started: 'Conversation ouverte',
+  answered: 'Réponse de l’assistant',
+  scenario_started: 'Démarche guidée commencée',
+  handoff: 'Demande de conseiller',
+  assigned: 'Affectation',
+  taken_over: 'Prise en charge',
+  reassigned: 'Réaffectation',
+  released: 'Remise en file',
+  state_changed: 'Changement d’état',
+  priority_changed: 'Priorité modifiée',
+  note_added: 'Note interne',
+  customer_replied: 'Réponse du client',
+  resolved: 'Marquée résolue',
+  closed: 'Clôturée',
+  reopened: 'Rouverte',
+  auto_closed: 'Clôture automatique',
+  bot_reactivated: 'Retour à l’assistant',
+  escalated: 'Relance (délai dépassé)',
+  notification_sent: 'E-mail interne envoyé',
+  notification_failed: 'E-mail interne refusé',
+  notification_not_configured: 'E-mail interne non envoyé (service non configuré)',
+  notification_skipped: 'E-mail interne sans destinataire',
+  notification_rate_limited: 'E-mail interne limité (anti-abus)',
+  email_sent: 'E-mail au client accepté par le service d’envoi',
+  email_failed: 'E-mail au client refusé',
+  visitor_contact: 'Coordonnées laissées',
+  satisfaction: 'Avis de satisfaction',
+  provider_unavailable: 'Fournisseur indisponible',
+  client_request: 'Requête du client (trace)',
+  knowledge_status: 'Statut d’une connaissance',
+  knowledge_flagged: 'Connaissance signalée',
+  learning_boost: 'Classement ajusté (avis)',
+  learning_variant_auto: 'Formulation ajoutée automatiquement',
+  proposal_created: 'Proposition d’apprentissage',
+  proposal_approved: 'Proposition validée',
+  proposal_rejected: 'Proposition rejetée',
+  scenario_published: 'Scénario publié',
+  settings_changed: 'Paramètres modifiés',
+};
+export const eventLabel = (type: string) => EVENT_LABELS[type] ?? type;

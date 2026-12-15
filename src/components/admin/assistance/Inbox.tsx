@@ -4,7 +4,7 @@ import { db } from '@/lib/db';
 import { chatEmails, chatEmailTemplates } from '@/lib/db/schema';
 import type { SessionUser } from '@/lib/auth/session';
 import { conversationDetail, inbox, inboxCounts, INBOX_TABS, markReadByStaff, type InboxTab } from '@/lib/assistance/admin-queries';
-import { HUMAN_STATES, PRIORITIES, handoffLabel, priorityInfo, stateInfo, type ConversationState } from '@/lib/assistance/config';
+import { HUMAN_STATES, PRIORITIES, eventLabel, handoffLabel, priorityInfo, stateInfo, type ConversationState } from '@/lib/assistance/config';
 import { getChatSettings, hasChat } from '@/lib/assistance/server';
 import { agentName, loadCandidates } from '@/lib/assistance/handoff';
 import { conversationCommand, emailClientAction, noteAction, proposeKnowledgeAction, reassignAction, replyAction, takeOverAction } from '@/lib/assistance/actions';
@@ -156,7 +156,7 @@ async function ConversationPane({ user, id }: { user: SessionUser; id: string })
           {d.messages.map(({ m, file }) => {
             const internal = m.visibility === 'internal';
             const fromUser = m.author === 'client' || m.author === 'visitor';
-            const p = m.payload as { intentKey?: string; score?: number; scores?: number[]; knowledgeId?: string };
+            const p = m.payload as { intentKey?: string; score?: number; scores?: number[]; knowledgeId?: string; trace?: { ip?: string; ua?: string; browser?: string; tab?: string | null; automation?: boolean; via?: string } };
             return (
               <li key={m.id} className={`max-w-[90%] rounded-xl border px-3 py-2 text-sm ${internal ? 'justify-self-center border-amber-200 bg-amber-50' : fromUser ? 'justify-self-start border-line bg-white' : m.author === 'system' ? 'justify-self-center border-line bg-white text-xs text-muted' : 'justify-self-end border-sky-strong bg-sky'}`}>
                 <p className="mb-0.5 text-[11px] font-semibold text-muted">
@@ -168,6 +168,12 @@ async function ConversationPane({ user, id }: { user: SessionUser; id: string })
                   <a href={`/admin/assistance/fichiers/${file.id}`} className="link text-xs" target="_blank" rel="noopener noreferrer">
                     📎 {file.filename}
                   </a>
+                )}
+                {fromUser && p.trace && (
+                  <p className="mt-1 text-[11px] text-muted" title="Empreintes non réversibles : elles permettent de reconnaître un même appareil sans conserver l’adresse IP">
+                    Trace : {p.trace.via === 'widget' ? `onglet ${p.trace.tab}` : 'hors widget (appel direct)'} · {p.trace.browser} #{p.trace.ua} · adresse #{p.trace.ip}
+                    {p.trace.automation ? ' · navigateur automatisé' : ''}
+                  </p>
                 )}
                 {m.author === 'bot' && (p.intentKey || p.score !== undefined || p.scores) && (
                   <p className="mt-1 text-[11px] text-muted">
@@ -318,7 +324,7 @@ async function ConversationPane({ user, id }: { user: SessionUser; id: string })
           <ul className="mt-2 grid gap-1 text-xs">
             {d.events.map(({ e, user: u }) => (
               <li key={e.id}>
-                {dt(e.createdAt)} · {e.type}
+                {dt(e.createdAt)} · {eventLabel(e.type)}
                 {e.toState ? ` → ${stateInfo(e.toState).label}` : ''}
                 {u ? ` · ${u}` : ''}
               </li>

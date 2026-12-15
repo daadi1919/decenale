@@ -9,11 +9,11 @@ import 'server-only';
  * formulations soumis à validation ; les textes sont anonymisés avant toute réutilisation.
  * Aucune réponse n'est jamais créée ni modifiée sur la seule affirmation d'un utilisateur.
  */
-import { and, eq, isNull, lte, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lte, sql } from 'drizzle-orm';
 import { db } from '@/lib/db';
 import { chatConversations, chatKnowledge, chatMessages, chatProposals, chatSynonyms, chatUnresolved, clientAccounts, type ChatKnowledge } from '@/lib/db/schema';
 import type { SessionUser } from '@/lib/auth/session';
-import { computeBoost, isSensitiveKind } from './config';
+import { computeBoost, isSensitiveKind, KNOWLEDGE_KIND_VALUES } from './config';
 import { normalize } from './nlu';
 import { anonymize } from './text';
 import { chatEvent, getChatSettings, hasChat } from './server';
@@ -43,6 +43,18 @@ export async function recordUnresolved(text: string, kind: 'not_understood' | 'a
 }
 
 /** Avis du client sur une réponse automatique : un seul par message, sur sa propre conversation. */
+/**
+ * Auteur d'une conversation, pour l'apprentissage : compte client, sinon empreinte d'adresse, sinon jeton
+ * visiteur. Plusieurs conversations ouvertes par une même personne ne comptent que pour une.
+ */
+const actorKey = sql<string>`coalesce(${chatConversations.clientId}::text, ${chatConversations.ipHash}, ${chatConversations.visitorTokenHash}, ${chatConversations.id}::text)`;
+
+async function distinctActors(convIds: string[]): Promise<number> {
+  if (!convIds.length) return 0;
+  const [r] = await db.select({ n: sql<number>`count(distinct ${actorKey})::int` }).from(chatConversations).where(inArray(chatConversations.id, convIds));
+  return r?.n ?? 0;
+}
+
 export async function recordFeedback(convId: string, messageId: string, helpful: boolean): Promise<{ ok: boolean; knowledgeId?: string | null; question?: string | null }> {
   const [m] = await db
     .update(chatMessages)
@@ -53,11 +65,13 @@ export async function recordFeedback(convId: string, messageId: string, helpful:
   const knowledgeId = typeof m.payload.knowledgeId === 'string' ? m.payload.knowledgeId : null;
   const question = typeof m.payload.question === 'string' ? m.payload.question : null;
   if (knowledgeId) {
-    // Un avis par conversation et par connaissance compte (protection contre la répétition).
+    // Un seul avis compte par auteur et par connaissance, quel que soit le nombre de conversations ouvertes.
+    const [me] = await db.select({ key: actorKey }).from(chatConversations).where(eq(chatConversations.id, convId));
     const [dup] = await db
       .select({ n: sql<number>`count(*)::int` })
       .from(chatMessages)
-      .where(and(eq(chatMessages.conversationId, convId), sql`${chatMessages.payload}->>'knowledgeId' = ${knowledgeId}`, sql`${chatMessages.feedback} is not null`, sql`${chatMessages.id} <> ${messageId}`));
+      .innerJoin(chatConversations, eq(chatMessages.conversationId, chatConversations.id))
+      .where(and(sql`${actorKey} = ${me?.key ?? convId}`, sql`${chatMessages.payload}->>'knowledgeId' = ${knowledgeId}`, sql`${chatMessages.feedback} is not null`, sql`${chatMessages.id} <> ${messageId}`));
     if (!dup?.n) {
       const settings = await getChatSettings();
       const [k] = await db
@@ -109,15 +123,18 @@ export async function recordVariantSupport(knowledgeId: string, text: string, co
   if (!p || p.status !== 'pending') return;
   const settings = await getChatSettings();
   if (!settings.learning.autoVariants || p.support < settings.learning.variantSupport) return;
+  // Le seuil porte sur des auteurs distincts, pas sur des conversations.
+  const actors = await distinctActors(p.supportConversations);
+  if (actors < settings.learning.variantSupport) return;
   const [k] = await db.select().from(chatKnowledge).where(eq(chatKnowledge.id, knowledgeId));
   if (!k || isSensitiveKind(k.kind) || k.status !== 'published') return;
   if (!k.variants.some((v) => normalize(v) === normalize(sample))) {
-    await recordRevision(k, 'auto_variant', null, `Formulation confirmée par ${p.support} conversations`);
+    await recordRevision(k, 'auto_variant', null, `Formulation confirmée par ${actors} personnes distinctes`);
     await db.update(chatKnowledge).set({ variants: [...k.variants, sample], version: k.version + 1 }).where(eq(chatKnowledge.id, k.id));
     invalidateKnowledgeIndex();
   }
   await db.update(chatProposals).set({ status: 'approved', reviewedAt: new Date(), reviewNote: 'Ajout automatique (niveau 1)' }).where(eq(chatProposals.id, p.id));
-  await chatEvent('learning_variant_auto', { data: { knowledgeId, support: p.support } });
+  await chatEvent('learning_variant_auto', { data: { knowledgeId, support: p.support, actors } });
 }
 
 /** « Ajouter à la base de connaissances » depuis une réponse d'un collaborateur : proposition anonymisée. */
@@ -179,7 +196,9 @@ export async function reviewProposal(id: string, user: SessionUser, decision: 'a
     if (s) await db.update(chatSynonyms).set({ equivalents: [...new Set([...s.equivalents, eqv])] }).where(eq(chatSynonyms.id, s.id));
     else await db.insert(chatSynonyms).values({ term, equivalents: [eqv] });
   } else if (p.kind === 'knowledge') {
-    const kind = edits.kind ?? 'general';
+    // Aucune sensibilité par défaut : le valideur doit la choisir explicitement.
+    if (!edits.kind || !KNOWLEDGE_KIND_VALUES.includes(edits.kind as never)) return { ok: false as const, message: 'Choisissez explicitement le type (sensibilité) de l’information avant de valider.' };
+    const kind = edits.kind;
     const blocked = await canValidate(user, kind, p.proposedById);
     if (blocked) return { ok: false as const, message: blocked };
     const answer = (edits.answer ?? String(p.payload.answer ?? '')).trim();

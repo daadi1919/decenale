@@ -103,10 +103,14 @@ export default async function LearningPage() {
                         </label>
                         <label className="grid gap-1 text-xs font-semibold">
                           Type d’information
-                          <select name="kind" defaultValue="general" className={field}>
+                          <select name="kind" defaultValue="" required className={field}>
+                            <option value="" disabled>
+                              — Choisir la sensibilité —
+                            </option>
                             {KNOWLEDGE_KINDS.map((k) => (
                               <option key={k.value} value={k.value}>
                                 {k.label}
+                                {k.sensitive ? ' (sensible)' : ''}
                               </option>
                             ))}
                           </select>

@@ -5,7 +5,8 @@ import 'server-only';
  * SHA-256 du jeton est stockée). Aucune conversation n'est accessible par sa seule référence.
  */
 import { createHash, randomBytes } from 'node:crypto';
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
+import { getClientIp, hashIp } from '@/lib/security/request';
 import { and, desc, eq, notInArray } from 'drizzle-orm';
 import { db } from '@/lib/db';
 import { chatConversations, type ChatConversation } from '@/lib/db/schema';
@@ -76,4 +77,35 @@ export async function listConversations(actor: ChatActor, limit = 30) {
     .where(and(eq(chatConversations.channel, actor.channel), ownership(actor), notInArray(chatConversations.state, ['archived'])))
     .orderBy(desc(chatConversations.lastMessageAt))
     .limit(limit);
+}
+
+export interface RequestTrace {
+  ip: string;
+  ua: string;
+  browser: string;
+  tab: string | null;
+  automation: boolean;
+  via: 'widget' | 'api';
+}
+
+const browserFamily = (ua: string) =>
+  /HeadlessChrome/i.test(ua) ? 'Chrome sans interface' : /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : /curl|wget|python|node|axios|go-http/i.test(ua) ? 'Outil en ligne de commande' : ua ? 'Autre' : 'Inconnu';
+
+/**
+ * Trace technique d'une requête d'écriture, pour expliquer un message inattendu : empreintes courtes
+ * (adresse et navigateur, non réversibles), famille de navigateur, onglet et indicateur d'automate.
+ * Jamais renvoyée au navigateur du client.
+ */
+export async function requestTrace(): Promise<RequestTrace> {
+  const h = await headers();
+  const ua = (h.get('user-agent') ?? '').slice(0, 400);
+  const tab = h.get('x-chat-tab');
+  return {
+    ip: hashIp(await getClientIp()).slice(0, 10),
+    ua: ua ? hashToken(ua).slice(0, 10) : '',
+    browser: browserFamily(ua),
+    tab: tab && /^[a-z0-9]{4,16}$/.test(tab) ? tab : null,
+    automation: h.get('x-chat-automation') === '1' || /HeadlessChrome/i.test(ua),
+    via: tab ? 'widget' : 'api',
+  };
 }

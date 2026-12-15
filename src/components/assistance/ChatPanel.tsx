@@ -26,6 +26,23 @@ interface Msg {
   satisfaction?: boolean;
   contactPrompt?: string;
 }
+/**
+ * Traçabilité (visible des seuls collaborateurs) : identifiant aléatoire propre à l'onglet et indicateur
+ * de navigateur piloté par un automate (navigator.webdriver). Aucune donnée personnelle.
+ */
+function traceHeaders(): Record<string, string> {
+  try {
+    let tab = sessionStorage.getItem('md-chat-tab');
+    if (!tab) {
+      tab = Math.random().toString(36).slice(2, 10);
+      sessionStorage.setItem('md-chat-tab', tab);
+    }
+    return { 'x-chat-tab': tab, 'x-chat-automation': navigator.webdriver ? '1' : '0' };
+  } catch {
+    return {};
+  }
+}
+
 interface View {
   id: string;
   reference: string;
@@ -85,7 +102,7 @@ export function ChatPanel({ channel, accent = 'brand', initialId, onClose, class
       starting.current = true;
       setError(null);
       try {
-        const r = await fetch('/api/assistance', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel, conversationId: fresh ? undefined : (initialId ?? undefined), fresh }) });
+        const r = await fetch('/api/assistance', { method: 'POST', headers: { 'content-type': 'application/json', ...traceHeaders() }, body: JSON.stringify({ channel, conversationId: fresh ? undefined : (initialId ?? undefined), fresh }) });
         const j = await r.json();
         if (!j.ok) return setError(j.error ?? 'Assistance indisponible.');
         merge(j.conversation, true);
@@ -130,7 +147,7 @@ export function ChatPanel({ channel, accent = 'brand', initialId, onClose, class
     setBusy(true);
     setError(null);
     try {
-      const r = await fetch(`/api/assistance/${view.id}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ channel, ...payload }) });
+      const r = await fetch(`/api/assistance/${view.id}`, { method: 'POST', headers: { 'content-type': 'application/json', ...traceHeaders() }, body: JSON.stringify({ channel, ...payload }) });
       const j = await r.json();
       if (!j.ok) {
         setError(j.error ?? 'Envoi impossible.');
@@ -163,7 +180,7 @@ export function ChatPanel({ channel, accent = 'brand', initialId, onClose, class
     const fd = new FormData();
     fd.set('file', file);
     try {
-      const r = await fetch(`/api/assistance/${view.id}/fichiers`, { method: 'POST', body: fd });
+      const r = await fetch(`/api/assistance/${view.id}/fichiers`, { method: 'POST', headers: traceHeaders(), body: fd });
       const j = await r.json();
       if (!j.ok) setError(j.error ?? 'Envoi impossible.');
       else merge(j.conversation);

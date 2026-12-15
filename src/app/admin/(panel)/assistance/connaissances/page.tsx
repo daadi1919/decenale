@@ -85,7 +85,7 @@ export default async function KnowledgeList({ searchParams }: PageProps<'/admin/
                 </td>
                 <td className={td}>{intent ?? '—'}</td>
                 <td className={td}>
-                  {KNOWLEDGE_KINDS.find((x) => x.value === k.kind)?.label ?? k.kind}
+                  {KNOWLEDGE_KINDS.find((x) => x.value === k.kind)?.label ?? (k.kind || 'Type à choisir')}
                   {isSensitiveKind(k.kind) && <span className="block text-xs text-amber-700">Sensible</span>}
                 </td>
                 <td className={td}>

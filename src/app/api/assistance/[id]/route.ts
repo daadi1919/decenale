@@ -6,7 +6,7 @@ import { chatConversations } from '@/lib/db/schema';
 import { isSameOrigin, readJson } from '@/lib/security/same-origin';
 import { rateLimit } from '@/lib/security/rate-limit';
 import { getClientIp, hashIp } from '@/lib/security/request';
-import { ownConversation, resolveActor } from '@/lib/assistance/access';
+import { ownConversation, requestTrace, resolveActor } from '@/lib/assistance/access';
 import { handleAction, handleUserMessage, markReadByClient } from '@/lib/assistance/engine';
 import { chatEvent } from '@/lib/assistance/server';
 import { conversationView, jsonError } from '@/lib/assistance/view';
@@ -71,7 +71,9 @@ export async function POST(req: Request, ctx: RouteContext<'/api/assistance/[id]
   if (!(await rateLimit(`chat-msg-ip:${conv.clientId ?? ipHash}`, 120, 300))) return jsonError('Trop de messages en peu de temps. Patientez un instant.', 429);
 
   if (conv.state === 'closed' || conv.state === 'archived') return jsonError('Cette conversation est clôturée. Ouvrez une nouvelle conversation pour toute nouvelle demande.', 409);
-  if (input.type === 'message') await handleUserMessage(conv, input.text);
+  const trace = await requestTrace();
+  await chatEvent('client_request', { conversationId: conv.id, data: { type: input.type === 'action' ? `action:${input.action.type}` : input.type, ...trace } });
+  if (input.type === 'message') await handleUserMessage(conv, input.text, { trace: { ...trace } });
   else if (input.type === 'action') {
     const r = await handleAction(conv, input.action);
     if (!r.ok && r.message) return jsonError(r.message);
