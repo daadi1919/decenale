@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { activeCategoryId, isActiveHref, MENU_COOKIE, type MenuIcon, type ResolvedCategory, type ResolvedLink } from '@/lib/admin/menu';
+import { activeCategoryId, activeHref, MENU_COOKIE, type MenuIcon, type ResolvedCategory, type ResolvedLink } from '@/lib/admin/menu';
 
 /** Icônes du menu (traits simples), choisies dans la configuration centralisée. */
 const ICONS: Record<MenuIcon, string> = {
@@ -25,6 +25,11 @@ const ICONS: Record<MenuIcon, string> = {
   settings:
     'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm7.4-3a7.4 7.4 0 0 0-.1-1.3l2-1.6-2-3.4-2.4 1a7.5 7.5 0 0 0-2.2-1.3L14.3 3h-4l-.4 2.4a7.5 7.5 0 0 0-2.2 1.3l-2.4-1-2 3.4 2 1.6a7.4 7.4 0 0 0 0 2.6l-2 1.6 2 3.4 2.4-1a7.5 7.5 0 0 0 2.2 1.3l.4 2.4h4l.4-2.4a7.5 7.5 0 0 0 2.2-1.3l2.4 1 2-3.4-2-1.6c.1-.4.1-.9.1-1.3Z',
   user: 'M20 21v-1a5 5 0 0 0-5-5H9a5 5 0 0 0-5 5v1M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z',
+  chat: 'M4 5h16v11H9l-5 4V5Zm4 5h8M8 13h5',
+  chart: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
+  bulb: 'M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.4 1 1.1 1 1.9V16h5v-.2c0-.8.4-1.5 1-1.9A6 6 0 0 0 12 3Z',
+  flow: 'M5 4h5v5H5V4Zm9 11h5v5h-5v-5ZM7.5 9v4.5a1.5 1.5 0 0 0 1.5 1.5h5',
+  list: 'M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01',
 };
 
 function Icon({ name }: { name?: MenuIcon }) {
@@ -82,11 +87,17 @@ export function AdminNav({
   const linkClass =
     'flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-semibold text-[#dbe7f3] hover:bg-white/10 aria-[current=page]:bg-white aria-[current=page]:text-navy';
 
+  const activeLink = activeHref(menu, pathname);
   const renderLink = (l: ResolvedLink, depth = 0) => (
     <li key={l.id}>
-      <Link href={l.href} aria-current={isActiveHref(pathname, l.href) ? 'page' : undefined} className={`${linkClass} ${depth ? 'pl-9 text-[0.8rem]' : ''}`}>
+      <Link href={l.href} aria-current={l.href === activeLink ? 'page' : undefined} className={`${linkClass} ${depth ? 'pl-9 text-[0.8rem]' : ''}`}>
         <Icon name={l.icon} />
-        <span className="min-w-0 truncate">{l.label}</span>
+        <span className="min-w-0 flex-1 truncate">{l.label}</span>
+        {l.badge ? (
+          <span className="rounded-full bg-brand px-1.5 text-[11px] leading-5 text-white" aria-label={`${l.badge} en attente`}>
+            {l.badge > 99 ? '99+' : l.badge}
+          </span>
+        ) : null}
       </Link>
       {l.children.length > 0 && <ul className="mt-0.5 grid gap-0.5">{l.children.map((c) => renderLink(c, depth + 1))}</ul>}
     </li>

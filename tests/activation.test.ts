@@ -107,8 +107,9 @@ test('menu : droits appliqués, ordre respecté, catégories vides retirées', (
     all[0]!.links.map((l) => l.label),
     ['Tableau de bord', 'Demandes', 'Espace client', 'Veille et prospection'],
   );
-  // Tous les liens existants sont conservés (15 liens du back-office + 2 modules).
-  assert.equal(all.flatMap((c) => c.links).length, 17);
+  // Tous les liens existants sont conservés (15 liens du back-office + 2 modules), plus la catégorie Assistance (10 liens).
+  assert.equal(all.filter((c) => c.id !== 'assistance').flatMap((c) => c.links).length, 17);
+  assert.equal(all.find((c) => c.id === 'assistance')?.links.length, 10);
   const custom: MenuCategory[] = [
     { id: 'b', label: 'B', order: 2, links: [{ id: 'x', href: '/admin/x', label: 'X', order: 1, permission: { core: 'users:manage' } }] },
     { id: 'a', label: 'A', order: 1, links: [{ id: 'y', href: '/admin/y', label: 'Y', order: 1, children: [{ id: 'z', href: '/admin/y/z', label: 'Z', order: 1, permission: { ec: 'ec:logs' } }] }] },

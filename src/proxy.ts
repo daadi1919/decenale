@@ -17,7 +17,10 @@ export function proxy(req: NextRequest) {
   }
   if (pathname === '/admin/login') return NextResponse.next();
   if (!req.cookies.has('md_session')) {
-    return NextResponse.redirect(new URL('/admin/login', req.url));
+    const login = new URL('/admin/login', req.url);
+    // Retour à la page demandée après connexion (chemin interne de /admin uniquement, revérifié au retour).
+    if (pathname !== '/admin') login.searchParams.set('next', `${pathname}${req.nextUrl.search}`.slice(0, 300));
+    return NextResponse.redirect(login);
   }
   return NextResponse.next();
 }

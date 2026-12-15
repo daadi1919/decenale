@@ -7,6 +7,7 @@
 import type { Permission } from '@/lib/auth/permissions';
 import type { VeillePermission } from '@/lib/veille/permissions';
 import type { EcPermission } from '@/lib/espace-client/config';
+import type { ChatPermission } from '@/lib/assistance/config';
 
 export type MenuIcon =
   | 'dashboard'
@@ -25,10 +26,15 @@ export type MenuIcon =
   | 'form'
   | 'redirect'
   | 'settings'
-  | 'user';
+  | 'user'
+  | 'chat'
+  | 'chart'
+  | 'bulb'
+  | 'flow'
+  | 'list';
 
-/** Droit requis : du back-office, du module de veille ou de l'espace client. */
-export type MenuPermission = { core: Permission } | { veille: VeillePermission } | { ec: EcPermission };
+/** Droit requis : du back-office, du module de veille, de l'espace client ou de l'assistance. */
+export type MenuPermission = { core: Permission } | { veille: VeillePermission } | { ec: EcPermission } | { chat: ChatPermission };
 
 export interface MenuLink {
   id: string;
@@ -57,6 +63,23 @@ export const ADMIN_MENU: MenuCategory[] = [
       { id: 'demandes', href: '/admin/demandes', label: 'Demandes', icon: 'inbox', permission: { core: 'leads:read' }, order: 20 },
       { id: 'espace-client', href: '/admin/espace-client', label: 'Espace client', icon: 'users', permission: { ec: 'ec:read' }, order: 30 },
       { id: 'veille', href: '/admin/veille', label: 'Veille et prospection', icon: 'radar', permission: { veille: 'veille:read' }, order: 40 },
+    ],
+  },
+  {
+    id: 'assistance',
+    label: 'Chatbot & Assistance',
+    order: 15,
+    links: [
+      { id: 'chat-dashboard', href: '/admin/assistance', label: 'Vue d’ensemble', icon: 'chat', permission: { chat: 'chat:read' }, order: 10 },
+      { id: 'chat-conversations', href: '/admin/assistance/conversations', label: 'Conversations', icon: 'inbox', permission: { chat: 'chat:read' }, order: 20 },
+      { id: 'chat-connaissances', href: '/admin/assistance/connaissances', label: 'Base de connaissances', icon: 'book', permission: { chat: 'chat:knowledge' }, order: 30 },
+      { id: 'chat-scenarios', href: '/admin/assistance/scenarios', label: 'Scénarios', icon: 'flow', permission: { chat: 'chat:scenarios' }, order: 40 },
+      { id: 'chat-apprentissage', href: '/admin/assistance/apprentissage', label: 'Apprentissage', icon: 'bulb', permission: { chat: 'chat:knowledge' }, order: 50 },
+      { id: 'chat-equipe', href: '/admin/assistance/equipe', label: 'Équipe et affectation', icon: 'users', permission: { chat: 'chat:supervise' }, order: 60 },
+      { id: 'chat-modeles', href: '/admin/assistance/modeles', label: 'Modèles et réponses types', icon: 'form', permission: { chat: 'chat:settings' }, order: 70 },
+      { id: 'chat-statistiques', href: '/admin/assistance/statistiques', label: 'Statistiques', icon: 'chart', permission: { chat: 'chat:stats' }, order: 80 },
+      { id: 'chat-journal', href: '/admin/assistance/journal', label: 'Journal', icon: 'list', permission: { chat: 'chat:logs' }, order: 90 },
+      { id: 'chat-parametres', href: '/admin/assistance/parametres', label: 'Paramètres', icon: 'settings', permission: { chat: 'chat:settings' }, order: 100 },
     ],
   },
   {
@@ -94,6 +117,8 @@ export interface ResolvedLink {
   href: string;
   label: string;
   icon?: MenuIcon;
+  /** Compteur affiché à côté du lien (éléments en attente). */
+  badge?: number;
   children: ResolvedLink[];
 }
 export interface ResolvedCategory {
@@ -105,7 +130,7 @@ export interface ResolvedCategory {
 const byOrder = <T extends { order: number }>(a: T, b: T) => a.order - b.order;
 
 /** Filtre par droits, trie par ordre et retire les catégories vides. */
-export function resolveMenu(menu: MenuCategory[], allowed: (p: MenuPermission) => boolean): ResolvedCategory[] {
+export function resolveMenu(menu: MenuCategory[], allowed: (p: MenuPermission) => boolean, badges: Record<string, number> = {}): ResolvedCategory[] {
   const link = (l: MenuLink): ResolvedLink | null =>
     l.permission && !allowed(l.permission)
       ? null
@@ -114,6 +139,7 @@ export function resolveMenu(menu: MenuCategory[], allowed: (p: MenuPermission) =
           href: l.href,
           label: l.label,
           icon: l.icon,
+          ...(badges[l.id] ? { badge: badges[l.id] } : {}),
           children: (l.children ?? [])
             .slice()
             .sort(byOrder)
@@ -146,12 +172,27 @@ export function menuPermissions(menu: MenuCategory[]): MenuPermission[] {
   return out;
 }
 
-export const permissionKey = (p: MenuPermission) => ('core' in p ? `core:${p.core}` : 'veille' in p ? `veille:${p.veille}` : `ec:${p.ec}`);
+export const permissionKey = (p: MenuPermission) => ('core' in p ? `core:${p.core}` : 'veille' in p ? `veille:${p.veille}` : 'ec' in p ? `ec:${p.ec}` : `chat:${p.chat}`);
 
 /** Lien actif : correspondance exacte pour le tableau de bord, sinon préfixe de chemin. */
 export function isActiveHref(pathname: string, href: string): boolean {
   if (href === '/admin') return pathname === '/admin';
   return pathname === href || pathname.startsWith(`${href}/`);
+}
+
+/** Lien le plus spécifique correspondant à la page consultée (un seul lien marqué actif). */
+export function activeHref(menu: ResolvedCategory[], pathname: string): string | null {
+  let best: string | null = null;
+  let bestLen = -1;
+  const visit = (l: ResolvedLink) => {
+    if (isActiveHref(pathname, l.href) && l.href.length > bestLen) {
+      best = l.href;
+      bestLen = l.href.length;
+    }
+    l.children.forEach(visit);
+  };
+  menu.forEach((c) => c.links.forEach(visit));
+  return best;
 }
 
 /** Catégorie contenant la page consultée (lien le plus spécifique). */

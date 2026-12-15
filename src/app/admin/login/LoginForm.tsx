@@ -3,10 +3,11 @@
 import { useActionState } from 'react';
 import { loginAction } from '@/lib/auth/actions';
 
-export function LoginForm() {
+export function LoginForm({ next = '/admin' }: { next?: string }) {
   const [state, action, pending] = useActionState(loginAction, {});
   return (
     <form action={action} className="grid">
+      <input type="hidden" name="next" value={next} />
       <label htmlFor="email" className="field-label mt-0">E-mail</label>
       <input id="email" name="email" type="email" autoComplete="username" required className="field-input" />
       <label htmlFor="password" className="field-label">Mot de passe</label>

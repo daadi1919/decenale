@@ -1029,6 +1029,8 @@ export const clientAccounts = pgTable(
     welcomeEmailSentAt: timestamp('welcome_email_sent_at', { withTimezone: true }),
     welcomeEmailError: text('welcome_email_error'),
     suspendedReason: text('suspended_reason'),
+    /** Conseiller référent du cabinet (affectation prioritaire des conversations d'assistance). */
+    referentUserId: uuid('referent_user_id').references(() => users.id, { onDelete: 'set null' }),
     /** Rapprochement facultatif avec une demande commerciale existante (sans conversion automatique). */
     leadId: uuid('lead_id').references(() => leads.id, { onDelete: 'set null' }),
     createdById: uuid('created_by_id').references(() => users.id, { onDelete: 'set null' }),
@@ -1642,6 +1644,368 @@ export const partnerSyncStates = pgTable(
   },
   (t) => [primaryKey({ columns: [t.partnerId, t.scope] })],
 );
+
+/* ───────────────────────── Assistance (chatbot et prise en charge humaine) ───────────────────────── */
+
+export const chatStateEnum = pgEnum('chat_state', [
+  'bot_active',
+  'clarification_required',
+  'human_requested',
+  'waiting_assignment',
+  'assigned',
+  'human_active',
+  'waiting_customer',
+  'waiting_provider',
+  'resolved',
+  'closed',
+  'archived',
+]);
+export const chatPriorityEnum = pgEnum('chat_priority', ['low', 'normal', 'high', 'urgent']);
+export const chatAuthorEnum = pgEnum('chat_author', ['client', 'visitor', 'bot', 'staff', 'system']);
+export const chatKnowledgeStatusEnum = pgEnum('chat_knowledge_status', ['draft', 'pending', 'published', 'to_review', 'disabled', 'archived']);
+
+/** Intentions : ce que l'utilisateur cherche à faire ; les réponses sont portées par les connaissances. */
+export const chatIntents = pgTable('chat_intents', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  key: text('key').notNull().unique(),
+  label: text('label').notNull(),
+  category: text('category').notNull().default(''),
+  subcategory: text('subcategory').notNull().default(''),
+  description: text('description').notNull().default(''),
+  /** Toujours confier à un conseiller (question complexe, décision humaine). */
+  alwaysHuman: boolean('always_human').notNull().default(false),
+  /** Scénario déclenché par l'intention (au lieu d'une réponse simple). */
+  scenarioId: uuid('scenario_id'),
+  active: boolean('active').notNull().default(true),
+  matchCount: integer('match_count').notNull().default(0),
+  ...timestamps,
+});
+
+export const chatKnowledge = pgTable(
+  'chat_knowledge',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    intentId: uuid('intent_id').references(() => chatIntents.id, { onDelete: 'set null' }),
+    title: text('title').notNull(),
+    category: text('category').notNull().default(''),
+    subcategory: text('subcategory').notNull().default(''),
+    /** general | procedure | contractual | tariff | regulatory */
+    kind: text('kind').notNull().default('general'),
+    questions: jsonb('questions').$type<string[]>().notNull().default([]),
+    variants: jsonb('variants').$type<string[]>().notNull().default([]),
+    keywords: jsonb('keywords').$type<string[]>().notNull().default([]),
+    synonyms: jsonb('synonyms').$type<string[]>().notNull().default([]),
+    answer: text('answer').notNull().default(''),
+    altAnswers: jsonb('alt_answers').$type<string[]>().notNull().default([]),
+    /** all | public | client */
+    audience: text('audience').notNull().default('all'),
+    /** Conditions d'utilisation (texte interne, non montré au client). */
+    conditions: text('conditions').notNull().default(''),
+    contractType: text('contract_type').notNull().default(''),
+    partnerId: uuid('partner_id').references(() => partners.id, { onDelete: 'set null' }),
+    source: text('source').notNull().default(''),
+    links: jsonb('links').$type<{ label: string; url: string }[]>().notNull().default([]),
+    documents: jsonb('documents').$type<{ label: string; url: string }[]>().notNull().default([]),
+    validFrom: date('valid_from'),
+    validUntil: date('valid_until'),
+    reviewAt: date('review_at'),
+    status: chatKnowledgeStatusEnum('status').notNull().default('draft'),
+    authorId: uuid('author_id').references(() => users.id, { onDelete: 'set null' }),
+    validatorId: uuid('validator_id').references(() => users.id, { onDelete: 'set null' }),
+    validatedAt: timestamp('validated_at', { withTimezone: true }),
+    version: integer('version').notNull().default(1),
+    usageCount: integer('usage_count').notNull().default(0),
+    helpfulCount: integer('helpful_count').notNull().default(0),
+    unhelpfulCount: integer('unhelpful_count').notNull().default(0),
+    /** Ajustement appris (niveau 1), toujours borné par les réglages. */
+    boost: integer('boost').notNull().default(0),
+    lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [index('chat_knowledge_status_idx').on(t.status), index('chat_knowledge_intent_idx').on(t.intentId)],
+);
+
+/** Historique des modifications d'une connaissance (rien n'est écrasé). */
+export const chatKnowledgeRevisions = pgTable(
+  'chat_knowledge_revisions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    knowledgeId: uuid('knowledge_id')
+      .notNull()
+      .references(() => chatKnowledge.id, { onDelete: 'cascade' }),
+    version: integer('version').notNull(),
+    action: text('action').notNull(),
+    snapshot: jsonb('snapshot').$type<Record<string, unknown>>().notNull(),
+    userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
+    note: text('note'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('chat_knowledge_revisions_idx').on(t.knowledgeId, t.createdAt)],
+);
+
+export const chatSynonyms = pgTable('chat_synonyms', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  /** Terme canonique, normalisé (unique). */
+  term: text('term').notNull().unique(),
+  equivalents: jsonb('equivalents').$type<string[]>().notNull().default([]),
+  /** synonym | abbreviation | expression */
+  kind: text('kind').notNull().default('synonym'),
+  active: boolean('active').notNull().default(true),
+  ...timestamps,
+});
+
+export const chatScenarios = pgTable('chat_scenarios', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  key: text('key').notNull().unique(),
+  title: text('title').notNull(),
+  description: text('description').notNull().default(''),
+  /** all | public | client */
+  audience: text('audience').notNull().default('all'),
+  partnerId: uuid('partner_id').references(() => partners.id, { onDelete: 'set null' }),
+  contractType: text('contract_type').notNull().default(''),
+  /** Brouillon en cours d'édition (la version publiée reste inchangée). */
+  draft: jsonb('draft').$type<Record<string, unknown>>().notNull().default({ steps: [] }),
+  publishedVersionId: uuid('published_version_id'),
+  active: boolean('active').notNull().default(true),
+  ...timestamps,
+});
+
+/** Versions publiées, figées : une conversation reste sur la version avec laquelle elle a démarré. */
+export const chatScenarioVersions = pgTable(
+  'chat_scenario_versions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    scenarioId: uuid('scenario_id')
+      .notNull()
+      .references(() => chatScenarios.id, { onDelete: 'cascade' }),
+    version: integer('version').notNull(),
+    definition: jsonb('definition').$type<Record<string, unknown>>().notNull(),
+    publishedById: uuid('published_by_id').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('chat_scenario_versions_uq').on(t.scenarioId, t.version)],
+);
+
+export const chatConversations = pgTable(
+  'chat_conversations',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    reference: text('reference').notNull().unique(),
+    /** public (visiteur du site) | client (espace client) */
+    channel: text('channel').notNull(),
+    clientId: uuid('client_id').references(() => clientAccounts.id, { onDelete: 'cascade' }),
+    /** Visiteur : empreinte SHA-256 du jeton de son cookie (jamais le jeton en clair). */
+    visitorTokenHash: text('visitor_token_hash'),
+    visitorName: text('visitor_name'),
+    visitorEmail: text('visitor_email'),
+    visitorPhone: text('visitor_phone'),
+    contactConsentAt: timestamp('contact_consent_at', { withTimezone: true }),
+    state: chatStateEnum('state').notNull().default('bot_active'),
+    priority: chatPriorityEnum('priority').notNull().default('normal'),
+    subject: text('subject'),
+    assignedToId: uuid('assigned_to_id').references(() => users.id, { onDelete: 'set null' }),
+    assignedAt: timestamp('assigned_at', { withTimezone: true }),
+    /** Numéro du transfert en cours (dédoublonnage des notifications). */
+    handoffSeq: integer('handoff_seq').notNull().default(0),
+    notifiedSeq: integer('notified_seq').notNull().default(0),
+    escalatedSeq: integer('escalated_seq').notNull().default(0),
+    handoffReason: text('handoff_reason'),
+    handoffNote: text('handoff_note'),
+    handoffAt: timestamp('handoff_at', { withTimezone: true }),
+    lastIntentKey: text('last_intent_key'),
+    lastCategory: text('last_category'),
+    lastConfidence: integer('last_confidence'),
+    clarifyCount: integer('clarify_count').notNull().default(0),
+    failCount: integer('fail_count').notNull().default(0),
+    /** Contexte : scénario en cours, propositions en attente, derniers messages utiles. */
+    context: jsonb('context').$type<Record<string, unknown>>().notNull().default({}),
+    botMessages: integer('bot_messages').notNull().default(0),
+    userMessages: integer('user_messages').notNull().default(0),
+    staffMessages: integer('staff_messages').notNull().default(0),
+    lastMessageAt: timestamp('last_message_at', { withTimezone: true }).notNull().defaultNow(),
+    lastUserMessageAt: timestamp('last_user_message_at', { withTimezone: true }),
+    firstHumanResponseAt: timestamp('first_human_response_at', { withTimezone: true }),
+    resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+    resolvedBy: text('resolved_by'),
+    closedAt: timestamp('closed_at', { withTimezone: true }),
+    satisfaction: integer('satisfaction'),
+    satisfactionComment: text('satisfaction_comment'),
+    ipHash: text('ip_hash'),
+    ...timestamps,
+  },
+  (t) => [
+    index('chat_conversations_state_idx').on(t.state, t.lastMessageAt),
+    index('chat_conversations_assigned_idx').on(t.assignedToId, t.state),
+    index('chat_conversations_client_idx').on(t.clientId, t.lastMessageAt),
+    index('chat_conversations_visitor_idx').on(t.visitorTokenHash),
+  ],
+);
+
+export const chatMessages = pgTable(
+  'chat_messages',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    conversationId: uuid('conversation_id')
+      .notNull()
+      .references(() => chatConversations.id, { onDelete: 'cascade' }),
+    author: chatAuthorEnum('author').notNull(),
+    /** public : visible du client ; internal : note interne, jamais montrée au client. */
+    visibility: text('visibility').notNull().default('public'),
+    /** text | note | email | system | file | handoff */
+    kind: text('kind').notNull().default('text'),
+    body: text('body').notNull(),
+    /** Choix proposés, liens, connaissance utilisée, intention, score interne. */
+    payload: jsonb('payload').$type<Record<string, unknown>>().notNull().default({}),
+    userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
+    authorName: text('author_name'),
+    fileId: uuid('file_id').references(() => clientFiles.id, { onDelete: 'set null' }),
+    /** Avis du client sur une réponse automatique : 1 utile, -1 inutile (un seul par message). */
+    feedback: integer('feedback'),
+    readByClientAt: timestamp('read_by_client_at', { withTimezone: true }),
+    readByStaffAt: timestamp('read_by_staff_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('chat_messages_conversation_idx').on(t.conversationId, t.createdAt)],
+);
+
+/** Historique des affectations et reprises. */
+export const chatAssignments = pgTable(
+  'chat_assignments',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    conversationId: uuid('conversation_id')
+      .notNull()
+      .references(() => chatConversations.id, { onDelete: 'cascade' }),
+    fromUserId: uuid('from_user_id').references(() => users.id, { onDelete: 'set null' }),
+    toUserId: uuid('to_user_id').references(() => users.id, { onDelete: 'set null' }),
+    byUserId: uuid('by_user_id').references(() => users.id, { onDelete: 'set null' }),
+    /** auto | take | reassign | release */
+    kind: text('kind').notNull(),
+    reason: text('reason'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('chat_assignments_conversation_idx').on(t.conversationId, t.createdAt)],
+);
+
+/** Journal d'activité : transitions d'état, actions des collaborateurs, apprentissage, erreurs. */
+export const chatEvents = pgTable(
+  'chat_events',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    conversationId: uuid('conversation_id').references(() => chatConversations.id, { onDelete: 'cascade' }),
+    type: text('type').notNull(),
+    fromState: text('from_state'),
+    toState: text('to_state'),
+    userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
+    data: jsonb('data').$type<Record<string, unknown>>(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('chat_events_created_idx').on(t.createdAt), index('chat_events_conversation_idx').on(t.conversationId, t.createdAt)],
+);
+
+/** Questions non comprises, ambiguës, sans réponse ou jugées insatisfaisantes (textes anonymisés). */
+export const chatUnresolved = pgTable(
+  'chat_unresolved',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    /** Texte normalisé (dédoublonnage des questions récurrentes). */
+    normalized: text('normalized').notNull(),
+    /** not_understood | ambiguous | no_answer | unhelpful */
+    kind: text('kind').notNull(),
+    sample: text('sample').notNull(),
+    occurrences: integer('occurrences').notNull().default(1),
+    bestIntentKey: text('best_intent_key'),
+    bestScore: integer('best_score'),
+    lastConversationId: uuid('last_conversation_id').references(() => chatConversations.id, { onDelete: 'set null' }),
+    /** open | linked | ignored | converted */
+    status: text('status').notNull().default('open'),
+    linkedKnowledgeId: uuid('linked_knowledge_id').references(() => chatKnowledge.id, { onDelete: 'set null' }),
+    firstSeenAt: timestamp('first_seen_at', { withTimezone: true }).notNull().defaultNow(),
+    lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('chat_unresolved_uq').on(t.normalized, t.kind), index('chat_unresolved_status_idx').on(t.status, t.lastSeenAt)],
+);
+
+/** Propositions d'apprentissage soumises à validation humaine. */
+export const chatProposals = pgTable(
+  'chat_proposals',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    /** variant | synonym | knowledge | answer_change | intent */
+    kind: text('kind').notNull(),
+    /** pending | approved | rejected */
+    status: text('status').notNull().default('pending'),
+    /** Clé de dédoublonnage (ex. connaissance + formulation normalisée). */
+    dedupKey: text('dedup_key').notNull(),
+    payload: jsonb('payload').$type<Record<string, unknown>>().notNull().default({}),
+    knowledgeId: uuid('knowledge_id').references(() => chatKnowledge.id, { onDelete: 'cascade' }),
+    sourceConversationId: uuid('source_conversation_id').references(() => chatConversations.id, { onDelete: 'set null' }),
+    /** Conversations distinctes ayant confirmé la proposition (niveau 1). */
+    support: integer('support').notNull().default(1),
+    supportConversations: jsonb('support_conversations').$type<string[]>().notNull().default([]),
+    proposedById: uuid('proposed_by_id').references(() => users.id, { onDelete: 'set null' }),
+    reviewedById: uuid('reviewed_by_id').references(() => users.id, { onDelete: 'set null' }),
+    reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+    reviewNote: text('review_note'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('chat_proposals_dedup_uq').on(t.kind, t.dedupKey), index('chat_proposals_status_idx').on(t.status, t.createdAt)],
+);
+
+export const chatEmailTemplates = pgTable('chat_email_templates', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  key: text('key').notNull().unique(),
+  label: text('label').notNull(),
+  subject: text('subject').notNull(),
+  body: text('body').notNull(),
+  active: boolean('active').notNull().default(true),
+  ...timestamps,
+});
+
+/** E-mails envoyés au client depuis une conversation (statut : accepté par le service d'envoi, pas « distribué »). */
+export const chatEmails = pgTable(
+  'chat_emails',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    conversationId: uuid('conversation_id')
+      .notNull()
+      .references(() => chatConversations.id, { onDelete: 'cascade' }),
+    toEmail: text('to_email').notNull(),
+    subject: text('subject').notNull(),
+    body: text('body').notNull(),
+    templateKey: text('template_key'),
+    /** sending | sent | failed | not_configured */
+    status: text('status').notNull().default('sending'),
+    error: text('error'),
+    attachments: jsonb('attachments').$type<{ fileId: string; filename: string }[]>().notNull().default([]),
+    sentById: uuid('sent_by_id').references(() => users.id, { onDelete: 'set null' }),
+    sentAt: timestamp('sent_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('chat_emails_conversation_idx').on(t.conversationId, t.createdAt)],
+);
+
+/** Collaborateurs de l'assistance : nom affiché, spécialités, disponibilité, charge maximale. */
+export const chatAgents = pgTable('chat_agents', {
+  userId: uuid('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  displayName: text('display_name').notNull().default(''),
+  specialties: jsonb('specialties').$type<string[]>().notNull().default([]),
+  available: boolean('available').notNull().default(true),
+  maxActive: integer('max_active').notNull().default(0),
+  receivesEmails: boolean('receives_emails').notNull().default(true),
+  lastAssignedAt: timestamp('last_assigned_at', { withTimezone: true }),
+  ...timestamps,
+});
+
+export type ChatIntent = typeof chatIntents.$inferSelect;
+export type ChatKnowledge = typeof chatKnowledge.$inferSelect;
+export type ChatConversation = typeof chatConversations.$inferSelect;
+export type ChatMessage = typeof chatMessages.$inferSelect;
+export type ChatScenario = typeof chatScenarios.$inferSelect;
+export type ChatProposal = typeof chatProposals.$inferSelect;
+export type ChatAgent = typeof chatAgents.$inferSelect;
 
 export type ClientAccount = typeof clientAccounts.$inferSelect;
 export type InsuredCompany = typeof insuredCompanies.$inferSelect;

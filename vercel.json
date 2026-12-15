@@ -4,6 +4,7 @@
   "crons": [{ "path": "/api/cron/retention", "schedule": "30 3 * * *" }],
   "schedules": {
     "veille-tick": { "schedule": "*/15 * * * *", "path": "/api/veille/tick", "requestMethod": "GET" },
-    "espace-client-tick": { "schedule": "*/15 * * * *", "path": "/api/espace-client/tick", "requestMethod": "GET" }
+    "espace-client-tick": { "schedule": "*/15 * * * *", "path": "/api/espace-client/tick", "requestMethod": "GET" },
+    "assistance-tick": { "schedule": "*/15 * * * *", "path": "/api/assistance/tick", "requestMethod": "GET" }
   }
 }

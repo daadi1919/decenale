@@ -13,6 +13,7 @@ import { ActionForm } from '@/components/admin/ActionForm';
 import { RunButton } from '@/components/admin/veille/parts';
 import { Badge, Card, PageHeader, Table, td } from '@/components/admin/ui';
 import { dateFr, DocumentUploadForm, FilesTable, TransmissionBadge } from '@/components/admin/espace-client/parts';
+import { ReferentCard } from '@/components/admin/assistance/ReferentCard';
 
 export default async function ClientPage({ params }: PageProps<'/admin/espace-client/clients/[id]'>) {
   const user = await requireEc('ec:read');
@@ -131,6 +132,8 @@ export default async function ClientPage({ params }: PageProps<'/admin/espace-cl
             </p>
           )}
         </Card>
+
+        <ReferentCard user={user} clientId={c.id} referentUserId={c.referentUserId} />
 
         <Card title="Entreprises assurées">
           <ul className="mb-3 space-y-2 text-sm">
