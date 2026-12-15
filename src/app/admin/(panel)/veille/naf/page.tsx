@@ -68,7 +68,7 @@ export default async function NafPage(props: PageProps<'/admin/veille/naf'>) {
                   <span>
                     <strong>{n.label}</strong> <span className="font-mono text-xs text-muted">{n.key}</span>
                     <span className="block text-xs text-muted">
-                      {codes} codes · importée le {n.importedAt?.toLocaleDateString('fr-FR') ?? '—'}
+                      {codes} codes · importée le {n.importedAt?.toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris' }) ?? '—'}
                       {n.sourceUrl && (
                         <>
                           {' '}

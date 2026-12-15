@@ -21,7 +21,7 @@ import { ActionForm, DangerButton } from '@/components/admin/ActionForm';
 import { RunButton } from '@/components/admin/veille/parts';
 import { Badge, Card, Empty, PageHeader, Table, td } from '@/components/admin/ui';
 
-const fmt = (d: Date | null | undefined) => (d ? d.toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—');
+const fmt = (d: Date | null | undefined) => (d ? d.toLocaleString('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—');
 
 function Row({ k, v }: { k: string; v: React.ReactNode }) {
   return (
@@ -355,7 +355,7 @@ export default async function CompanyPage(props: PageProps<'/admin/veille/entrep
             <ul className="grid gap-1 text-sm">
               {data.campaigns.map((x) => (
                 <li key={x.id}>
-                  <Link className="link" href={`/admin/veille/campagnes/${x.id}`}>{x.name}</Link> · depuis le {x.first.toLocaleDateString('fr-FR')}
+                  <Link className="link" href={`/admin/veille/campagnes/${x.id}`}>{x.name}</Link> · depuis le {x.first.toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris' })}
                 </li>
               ))}
             </ul>

@@ -8,7 +8,7 @@ import { ActionForm, DangerButton } from '@/components/admin/ActionForm';
 import { RunButton } from '@/components/admin/veille/parts';
 import { Badge, Card, PageHeader } from '@/components/admin/ui';
 
-const fmt = (d: Date | null) => (d ? d.toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—');
+const fmt = (d: Date | null) => (d ? d.toLocaleString('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—');
 
 export default async function SourcesPage() {
   await requireVeille('veille:sources');

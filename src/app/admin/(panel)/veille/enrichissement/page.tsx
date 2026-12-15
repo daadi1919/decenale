@@ -6,7 +6,7 @@ import { CONTACT_KINDS, ENRICHMENT_STATES, label } from '@/lib/veille/types';
 import { RunButton } from '@/components/admin/veille/parts';
 import { Card, Empty, PageHeader, Table, td } from '@/components/admin/ui';
 
-const fmt = (d: Date | null) => (d ? d.toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—');
+const fmt = (d: Date | null) => (d ? d.toLocaleString('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—');
 
 export default async function EnrichmentPage(props: PageProps<'/admin/veille/enrichissement'>) {
   const user = await requireVeille('veille:read');

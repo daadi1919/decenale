@@ -118,7 +118,7 @@ export default async function CompaniesPage(props: PageProps<'/admin/veille/entr
                   </div>
                 )}
               </td>
-              <td className={`${td} text-xs text-muted`}>{c.firstDetectedAt.toLocaleDateString('fr-FR')}</td>
+              <td className={`${td} text-xs text-muted`}>{c.firstDetectedAt.toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris' })}</td>
             </tr>
           ))}
         </Table>

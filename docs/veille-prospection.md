@@ -147,3 +147,13 @@ Aucune suppression de table, de colonne ni de donnée.
 - **Recherche d'entreprises.** Faute de filtre de date, une collecte par cette source parcourt les résultats des filtres puis filtre localement : il faut la réserver à des périmètres restreints.
 - **Événements du RNE.** Le différentiel du RNE produit des événements « modification » génériques : les codes d'événements internes du RNE ne sont pas traduits.
 - **Plan Hobby de Vercel.** Fonctions limitées à 300 secondes et planification toutes les 15 minutes au plus. Le plan Hobby est réservé à un usage non commercial : vérifiez les conditions de Vercel pour un usage professionnel.
+
+## Suivi technique, reprise et tâches interrompues
+
+- **Reprise fine** : la position dans la page en cours (`recordIndex`) est enregistrée au plus toutes les 10 secondes et à chaque fin de tranche. Une tranche interrompue reprend à l'enregistrement suivant, sans relire la page ni refaire les consultations par SIREN déjà effectuées.
+- **Temps restant** : il est vérifié avant chaque enregistrement. Une page longue (par exemple 100 annonces BODACC consultées une à une auprès de l'API Sirene, limitée à 30 requêtes par minute) ne dépasse donc plus la durée maximale de la fonction.
+- **Enregistrement progressif** : chaque entreprise conforme est enregistrée dès son traitement. L'enrichissement des coordonnées est seulement planifié, dans une tâche distincte (`enrich`). La collecte administrative n'attend jamais l'enrichissement.
+- **Ordre des consultations par SIREN** : Recherche d'entreprises (7 appels/s), puis API Sirene (30/min), puis RNE. Seules les sources activées dans « Sources et API » sont utilisées. Une source cochée dans une campagne mais non configurée est signalée dans les notes et le journal.
+- **Tâches interrompues** : à chaque passage, une tâche « en cours » dont le bail a expiré compte comme une tentative. Elle est journalisée, puis remise en file ou passée en échec au-delà du nombre maximal de tentatives, avec un message explicite. Une campagne ne peut plus rester indéfiniment « en cours ». Une tranche terminée proprement remet ce compteur à zéro.
+- **Indicateurs de la fiche campagne** (« Suivi technique de la collecte ») : requêtes, pages, entreprises récupérées, enregistrées et doublons, entreprises hors critères, dirigeants, téléphones et e-mails professionnels, erreurs, source interrogée, dernière activité effective, durée écoulée, dernière erreur.
+- **Dates** : le back-office de la veille affiche toutes les dates dans le fuseau Europe/Paris. Les dates restent stockées en UTC.

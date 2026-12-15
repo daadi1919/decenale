@@ -21,20 +21,58 @@ interface SourceProgress {
   mode: 'initial' | 'incremental';
   from: string;
   to: string;
+  /** Curseur de la page en cours (relue à l'identique lors d'une reprise). */
   cursor: string | null;
+  /** Index du prochain enregistrement à traiter dans la page en cours (reprise fine). */
+  recordIndex?: number;
   done: boolean;
   pages: number;
   fetched: number;
   error?: string;
 }
 
-interface CollectProgress extends Record<string, unknown> {
-  sources: Record<string, SourceProgress>;
-  stats: { fetched: number; matched: number; skipped: number; newCompanies: number; events: number; opportunities: number; lookups: number };
-  notes: string[];
+export interface CollectStats {
+  /** Requêtes HTTP envoyées aux sources (collecte et consultations par SIREN). */
+  requests: number;
+  /** Pages entièrement traitées. */
+  pages: number;
+  /** Entreprises récupérées auprès des sources de collecte. */
+  fetched: number;
+  /** Entreprises enregistrées (nouvelles ou mises à jour) car conformes à la campagne. */
+  stored: number;
+  /** Dont déjà présentes en base (doublons fusionnés, sans création). */
+  duplicates: number;
+  /** Entreprises écartées (hors critères de la campagne). */
+  skipped: number;
+  /** Dirigeants publiés dans les données enregistrées. */
+  people: number;
+  errors: number;
+  matched: number;
+  newCompanies: number;
+  events: number;
+  opportunities: number;
+  lookups: number;
 }
 
-const LOOKUP_ORDER = ['insee-sirene', 'recherche-entreprises', 'inpi-rne'];
+interface CollectProgress extends Record<string, unknown> {
+  sources: Record<string, SourceProgress>;
+  stats: CollectStats;
+  notes: string[];
+  /** Source actuellement interrogée et étape en cours. */
+  current?: { source: string | null; step: string };
+  /** Dernière activité effective (ISO, UTC) : requête, enregistrement ou fin de page. */
+  lastActivityAt?: string;
+  lastError?: { at: string; message: string; source?: string | null } | null;
+}
+
+export const emptyStats = (): CollectStats => ({
+  requests: 0, pages: 0, fetched: 0, stored: 0, duplicates: 0, skipped: 0, people: 0, errors: 0,
+  matched: 0, newCompanies: 0, events: 0, opportunities: 0, lookups: 0,
+});
+
+// Consultation par SIREN : la plus rapide d'abord (Recherche d'entreprises : 7 appels/s ;
+// API Sirene : 30 requêtes/min, soit plus de 3 min pour une page de 100 annonces).
+const LOOKUP_ORDER = ['recherche-entreprises', 'insee-sirene', 'inpi-rne'];
 const NO_LOOKUP_NOTE = 'Aucune source de consultation par SIREN activée : les annonces sans code NAF (BODACC, différentiel RNE) ne peuvent pas être rapprochées des codes surveillés.';
 const day = (d: Date) => d.toISOString().slice(0, 10);
 
@@ -92,8 +130,13 @@ async function processRecord(ctx: Ctx, rc: ResolvedCampaign, rec: CompanyRecord,
     return;
   }
   const window = { windowFrom: src.from, windowTo: src.to };
+  // Enregistrement immédiat (pas d'attente de la fin de la campagne) ; l'enrichissement des
+  // coordonnées est seulement planifié, dans une tâche distincte.
   if (lookupRec) await storeRecord(ctx, lookupRec.rec, { sourceKey: lookupRec.key });
   const stored = await storeRecord(ctx, rec, { sourceKey: src.key, ...window });
+  stats.stored++;
+  if (existing) stats.duplicates++;
+  stats.people += new Set([...(rec.people ?? []), ...(lookupRec?.rec.people ?? [])].map((p) => JSON.stringify([p.lastName ?? '', p.firstNames ?? '', p.denomination ?? '']))).size;
   if (!match.ok) return;
   stats.matched++;
   if (!existing) stats.newCompanies++;
@@ -123,11 +166,37 @@ export async function runCollect(ctx: Ctx, job: VeilleJob): Promise<JobOutcome> 
   const now = ctx.now();
   const lease = Math.max(60, ctx.settings.technical.sliceSeconds + 60);
 
-  const progress = (Object.keys(job.progress).length ? job.progress : { sources: {}, stats: { fetched: 0, matched: 0, skipped: 0, newCompanies: 0, events: 0, opportunities: 0, lookups: 0 }, notes: [] }) as CollectProgress;
+  const raw = (Object.keys(job.progress).length ? job.progress : {}) as Partial<CollectProgress>;
+  const progress: CollectProgress = { ...raw, sources: raw.sources ?? {}, stats: { ...emptyStats(), ...(raw.stats ?? {}) }, notes: raw.notes ?? [] };
+  const touch = (step: string, source: string | null) => {
+    progress.current = { source, step };
+    progress.lastActivityAt = ctx.now().toISOString();
+  };
+  // Requêtes et erreurs HTTP de cette tranche, ajoutées aux compteurs cumulés de la tâche.
+  let countedRequests = 0;
+  let countedErrors = 0;
+  const syncMetrics = () => {
+    progress.stats.requests += ctx.metrics.requests - countedRequests;
+    progress.stats.errors += ctx.metrics.errors - countedErrors;
+    countedRequests = ctx.metrics.requests;
+    countedErrors = ctx.metrics.errors;
+  };
+  const save = async () => {
+    syncMetrics();
+    return checkpoint(ctx, job.id, progress, lease);
+  };
   const loaded: LoadedSource[] = [];
   for (const key of campaign.sources) {
     const s = await loadSource(ctx, key);
     if (s) loaded.push(s);
+    else {
+      // Source cochée dans la campagne mais absente de « Sources et API » : signalée, jamais ignorée en silence.
+      const note = `Source « ${key} » sélectionnée dans la campagne mais non configurée dans « Sources et API » : elle n’est pas interrogée.`;
+      if (!progress.notes.includes(note)) {
+        progress.notes.push(note);
+        await ctx.log('warn', note, undefined, key);
+      }
+    }
   }
   for (const s of loaded) {
     if (progress.sources[s.key]) continue;
@@ -164,12 +233,18 @@ export async function runCollect(ctx: Ctx, job: VeilleJob): Promise<JobOutcome> 
       pageSize: Math.min(ctx.settings.technical.pageSize, s.connector.maxPageSize),
     };
     while (!sp.done) {
-      if (timeLeft(ctx) < margin) return { done: false, progress };
-      if ((await checkpoint(ctx, job.id, progress, lease)) === 'stop') return { done: false, progress, stopped: true };
+      if (timeLeft(ctx) < margin) {
+        touch('pause (fin de tranche)', s.key);
+        syncMetrics();
+        return { done: false, progress };
+      }
+      touch('lecture d’une page', s.key);
+      if ((await save()) === 'stop') return { done: false, progress, stopped: true };
       let page;
       try {
         page = await s.connector.collectPage!(ctx, s, query, sp.cursor);
       } catch (err) {
+        progress.lastError = { at: ctx.now().toISOString(), message: (err as Error).message.slice(0, 500), source: s.key };
         if (err instanceof ConfigError) {
           sp.done = true;
           sp.error = err.message;
@@ -182,21 +257,54 @@ export async function runCollect(ctx: Ctx, job: VeilleJob): Promise<JobOutcome> 
           break;
         }
         if (!(err instanceof RateLimitError)) await markSource(ctx, s.key, false, (err as Error).message);
-        await checkpoint(ctx, job.id, progress, lease);
+        await save();
         throw err;
       }
       if (page.note && !progress.notes.includes(page.note)) {
         progress.notes.push(page.note);
         await ctx.log('warn', page.note, undefined, s.key);
       }
-      for (const rec of page.records) {
-        await processRecord(ctx, rc, rec, { ...sp, key: s.key }, lookups, progress.stats);
+      // Reprise fine : les enregistrements déjà traités de cette page ne sont ni relus ni reconsultés.
+      const startAt = Math.min(sp.recordIndex ?? 0, page.records.length);
+      if (startAt === 0) {
+        sp.fetched += page.records.length;
+        progress.stats.fetched += page.records.length;
+      }
+      let lastSave = Date.now();
+      for (let i = startAt; i < page.records.length; i++) {
+        if (timeLeft(ctx) < margin) {
+          sp.recordIndex = i;
+          touch('pause (fin de tranche)', s.key);
+          await save();
+          return { done: false, progress };
+        }
+        touch(`traitement de la page ${sp.pages + 1} (${i + 1}/${page.records.length})`, s.key);
+        try {
+          await processRecord(ctx, rc, page.records[i]!, { ...sp, key: s.key }, lookups, progress.stats);
+        } catch (err) {
+          if (err instanceof RateLimitError) {
+            sp.recordIndex = i;
+            await save();
+            throw err;
+          }
+          // Une entreprise en erreur n'interrompt pas la collecte : erreur comptée et journalisée.
+          progress.stats.errors++;
+          progress.lastError = { at: ctx.now().toISOString(), message: `SIREN ${page.records[i]!.siren} : ${(err as Error).message}`.slice(0, 500), source: s.key };
+          await ctx.log('warn', progress.lastError.message, undefined, s.key);
+        }
+        sp.recordIndex = i + 1;
+        // Point de reprise régulier : progression visible et bail prolongé pendant les longues pages.
+        if (Date.now() - lastSave > 10000) {
+          if ((await save()) === 'stop') return { done: false, progress, stopped: true };
+          lastSave = Date.now();
+        }
       }
       sp.pages++;
-      sp.fetched += page.records.length;
-      progress.stats.fetched += page.records.length;
+      progress.stats.pages++;
+      sp.recordIndex = 0;
       sp.cursor = page.nextCursor;
       if (!page.nextCursor) sp.done = true;
+      touch('page terminée', s.key);
     }
     if (!sp.error) {
       await ctx.db
@@ -216,5 +324,8 @@ export async function runCollect(ctx: Ctx, job: VeilleJob): Promise<JobOutcome> 
     .set({ lastRunAt: now, ...(allFailed ? {} : { lastSuccessAt: ctx.now() }) })
     .where(eq(veilleCampaigns.id, campaign.id));
   if (allFailed) throw new FatalJobError(`Aucune source exploitable : ${loaded.map((s) => progress.sources[s.key]?.error).join(' ; ')}`);
-  return { done: true, progress, result: progress.stats };
+  if (!loaded.length) throw new FatalJobError('Aucune des sources de la campagne n’est configurée dans « Sources et API ».');
+  touch('terminée', null);
+  syncMetrics();
+  return { done: true, progress, result: { ...progress.stats } };
 }

@@ -25,7 +25,7 @@ export default async function OpportunityPage(props: PageProps<'/admin/veille/op
         back={{ href: '/admin/veille/opportunites', label: 'Opportunités' }}
         description={
           <>
-            <Link className="link" href={`/admin/veille/entreprises/${c.id}`}>{c.name ?? c.siren}</Link> · SIREN <span className="font-mono">{c.siren}</span> · créée le {o.createdAt.toLocaleString('fr-FR')}
+            <Link className="link" href={`/admin/veille/entreprises/${c.id}`}>{c.name ?? c.siren}</Link> · SIREN <span className="font-mono">{c.siren}</span> · créée le {o.createdAt.toLocaleString('fr-FR', { timeZone: 'Europe/Paris' })}
           </>
         }
         actions={
@@ -42,7 +42,7 @@ export default async function OpportunityPage(props: PageProps<'/admin/veille/op
           <dl className="grid gap-1 text-sm">
             <div>
               <dt className="inline text-muted">Événement : </dt>
-              <dd className="inline">{e ? `${eventLabel(e.type)} (${e.effectiveDate ?? e.publicationDate ?? e.detectedAt.toLocaleDateString('fr-FR')})` : 'Création manuelle'}</dd>
+              <dd className="inline">{e ? `${eventLabel(e.type)} (${e.effectiveDate ?? e.publicationDate ?? e.detectedAt.toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris' })})` : 'Création manuelle'}</dd>
             </div>
             {e?.summary && <p className="text-muted">{e.summary}</p>}
             {e?.sourceUrl && (
@@ -63,7 +63,7 @@ export default async function OpportunityPage(props: PageProps<'/admin/veille/op
           {row.lead?.id && (
             <p className="mt-1 text-sm">
               Demande : <Link className="link font-mono" href={`/admin/demandes/${row.lead.id}`}>{row.lead.reference}</Link> ({row.lead.origin ? LEAD_ORIGIN_LABELS[row.lead.origin] : ''})
-              {o.transferredAt && <> · le {o.transferredAt.toLocaleString('fr-FR')}</>}
+              {o.transferredAt && <> · le {o.transferredAt.toLocaleString('fr-FR', { timeZone: 'Europe/Paris' })}</>}
             </p>
           )}
           <p className="mt-2 text-xs text-muted">Le prospect est créé avec l’origine « sortant », sans consentement ni formulaire associé, et sans déclencher les notifications des demandes entrantes.</p>

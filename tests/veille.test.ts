@@ -21,6 +21,7 @@ import { readXlsx, writeXlsx } from '../src/lib/veille/xlsx.ts';
 import { decryptJson, encryptJson } from '../src/lib/veille/secrets.ts';
 import { makeReference } from '../src/lib/leads/reference.ts';
 import type { CollectQuery } from '../src/lib/veille/connectors/types.ts';
+import { fmtDate, fmtDateTime, fmtDuration } from '../src/lib/veille/format.ts';
 
 /* ───── Normalisation ───── */
 
@@ -329,4 +330,15 @@ test('planification : manuelle, intervalle, quotidienne (heure de Paris)', () =>
 
 test('références : préfixe distinct pour les opportunités', () => {
   assert.match(makeReference(new Date('2026-12-14'), 'OP'), /^OP-2026-[A-Z0-9]{6}$/);
+});
+
+test('affichage des dates en heure de Paris (stockage UTC)', () => {
+  // Lancement de la campagne : 23:23:43 UTC = 00:23:43 à Paris (heure d’hiver).
+  assert.equal(fmtDateTime(new Date('2026-12-14T23:23:43Z'), { seconds: true }), '15/12/26 00:23:43');
+  assert.equal(fmtDate('2026-12-14T23:30:00Z'), '15/12/2026');
+  // Heure d’été : UTC+2.
+  assert.equal(fmtDateTime('2026-07-01T10:00:00Z'), '01/07/26 12:00');
+  assert.equal(fmtDateTime(null), '—');
+  assert.equal(fmtDuration(38 * 60 * 1000 + 5000), '38 min 05 s');
+  assert.equal(fmtDuration(3_900_000), '1 h 05 min');
 });
