@@ -24,12 +24,12 @@ import {
   type KnowledgeStatus,
 } from './config';
 import { assertChat, chatEvent, getChatSettings, hasChat, saveChatSettings } from './server';
-import { addNote, agentName, reactivateBot, reassign, release, resolve, setPriority, setWaiting, staffReply, takeOver } from './handoff';
+import { addNote, agentName, closeConversation, reopenConversation, reactivateBot, reassign, release, resolve, setPriority, setWaiting, staffReply, takeOver } from './handoff';
 import { invalidateKnowledgeIndex, recordRevision } from './knowledge';
 import { canValidate, proposeFromStaffMessage, reviewProposal } from './learning';
 import { validateDefinition } from './scenario';
 import { normalize } from './nlu';
-import { variablesIn, renderAnswer, plain } from './text';
+import { variablesIn, renderAnswer, plain, STAFF_EMAIL_EXTRA_VARIABLES } from './text';
 import { importStarterPack } from './starter';
 
 const str = (fd: FormData, k: string) => String(fd.get(k) ?? '').trim();
@@ -93,12 +93,14 @@ export async function reassignAction(id: string, _p: ActionResult, fd: FormData)
   return outcome(r);
 }
 
-export async function conversationCommand(id: string, command: 'release' | 'resolve' | 'bot' | 'waiting_customer' | 'waiting_provider' | 'human_active' | `priority:${string}`): Promise<ActionResult> {
+export async function conversationCommand(id: string, command: 'release' | 'resolve' | 'close' | 'reopen' | 'bot' | 'waiting_customer' | 'waiting_provider' | 'human_active' | `priority:${string}`): Promise<ActionResult> {
   const g = await guard('chat:handle');
   if ('error' in g) return g.error;
   let r: { ok: boolean; message?: string };
   if (command === 'release') r = await release(id, g.user);
   else if (command === 'resolve') r = await resolve(id, g.user);
+  else if (command === 'close') r = await closeConversation(id, g.user);
+  else if (command === 'reopen') r = await reopenConversation(id, g.user);
   else if (command === 'bot') r = await reactivateBot(id, g.user);
   else if (command.startsWith('priority:')) {
     const p = z.enum(PRIORITY_VALUES).safeParse(command.slice(9));
@@ -133,8 +135,8 @@ export async function emailClientAction(id: string, _p: ActionResult, fd: FormDa
   if (!to) return fail('Aucune adresse e-mail connue pour ce contact.');
   const settings = await getChatSettings();
   const vars = { 'client.prenom': firstName, 'conversation.reference': conv.reference, 'conseiller.nom': await agentName(g.user.id), 'cabinet.nom': (await getSettings()).site.name };
-  const subject = renderAnswer(str(fd, 'subject'), vars).slice(0, 200);
-  const body = renderAnswer(str(fd, 'body'), vars) + (settings.signature ? `\n\n${settings.signature}` : '');
+  const subject = renderAnswer(str(fd, 'subject'), vars, STAFF_EMAIL_EXTRA_VARIABLES).slice(0, 200);
+  const body = renderAnswer(str(fd, 'body'), vars, STAFF_EMAIL_EXTRA_VARIABLES) + (settings.signature ? `\n\n${settings.signature}` : '');
   if (!subject || !body.trim()) return fail('Objet et message requis.');
   const [row] = await db.insert(chatEmails).values({ conversationId: id, toEmail: to, subject, body, templateKey: str(fd, 'template') || null, status: 'sending', sentById: g.user.id }).returning();
   if (!process.env.RESEND_API_KEY || !process.env.NOTIFY_FROM_EMAIL) {

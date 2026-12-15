@@ -63,8 +63,9 @@ export const TRANSITIONS: Record<ConversationState, ConversationState[]> = {
   human_active: ['waiting_customer', 'waiting_provider', 'assigned', 'waiting_assignment', 'human_active', 'bot_active', 'resolved', 'closed'],
   waiting_customer: ['human_active', 'waiting_provider', 'assigned', 'waiting_assignment', 'bot_active', 'resolved', 'closed'],
   waiting_provider: ['human_active', 'waiting_customer', 'assigned', 'waiting_assignment', 'bot_active', 'resolved', 'closed'],
-  resolved: ['bot_active', 'waiting_assignment', 'assigned', 'closed', 'archived'],
-  closed: ['archived'],
+  resolved: ['bot_active', 'waiting_assignment', 'assigned', 'human_active', 'closed', 'archived'],
+  // Une conversation clôturée ne se rouvre que par un collaborateur (jamais par le client ni le chatbot).
+  closed: ['human_active', 'archived'],
   archived: [],
 };
 export const canTransition = (from: ConversationState, to: ConversationState) => TRANSITIONS[from]?.includes(to) ?? false;

@@ -36,7 +36,7 @@ export function ChatWidget({ label, accent, position }: { label: string; accent:
     <>
       {mounted && (
         <div
-          className={`fixed z-40 ${side} bottom-24 flex h-[min(640px,calc(100dvh-8rem))] w-[calc(100vw-2rem)] max-w-[400px] flex-col overflow-hidden rounded-3xl border border-line shadow-2xl sm:bottom-24 ${open ? '' : 'hidden'}`}
+          className={`fixed z-40 ${side} bottom-36 flex h-[min(640px,calc(100dvh-14rem))] w-[calc(100vw-2rem)] max-w-[400px] flex-col overflow-hidden rounded-3xl border border-line shadow-2xl sm:bottom-24 sm:h-[min(640px,calc(100dvh-8rem))] ${open ? '' : 'hidden'}`}
           role="dialog"
           aria-modal="false"
           aria-label={label}

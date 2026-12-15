@@ -5,6 +5,7 @@ import { db } from '@/lib/db';
 import { chatConversations } from '@/lib/db/schema';
 import { isSameOrigin, readJson } from '@/lib/security/same-origin';
 import { rateLimit } from '@/lib/security/rate-limit';
+import { getClientIp, hashIp } from '@/lib/security/request';
 import { ownConversation, resolveActor } from '@/lib/assistance/access';
 import { handleAction, handleUserMessage, markReadByClient } from '@/lib/assistance/engine';
 import { chatEvent } from '@/lib/assistance/server';
@@ -65,7 +66,11 @@ export async function POST(req: Request, ctx: RouteContext<'/api/assistance/[id]
   const conv = await load(req, id, input.channel);
   if (!conv) return jsonError('Conversation introuvable.', 404);
   if (!(await rateLimit(`chat-msg:${conv.id}`, 40, 300))) return jsonError('Trop de messages en peu de temps. Patientez un instant.', 429);
+  // Limite globale par adresse (empreinte) : empêche de contourner la limite en multipliant les conversations.
+  const ipHash = hashIp(await getClientIp());
+  if (!(await rateLimit(`chat-msg-ip:${conv.clientId ?? ipHash}`, 120, 300))) return jsonError('Trop de messages en peu de temps. Patientez un instant.', 429);
 
+  if (conv.state === 'closed' || conv.state === 'archived') return jsonError('Cette conversation est clôturée. Ouvrez une nouvelle conversation pour toute nouvelle demande.', 409);
   if (input.type === 'message') await handleUserMessage(conv, input.text);
   else if (input.type === 'action') {
     const r = await handleAction(conv, input.action);

@@ -111,11 +111,14 @@ Déroulement :
 4. **Prise en main** :
    - conditionnelle en base : deux collaborateurs ne peuvent pas prendre la même conversation ;
    - l'assistant est suspendu et ne répond jamais en parallèle ;
-   - le collaborateur peut répondre, ajouter une note interne, réaffecter, changer la priorité, mettre en attente (client ou fournisseur), résoudre ou rendre la main à l'assistant.
+   - le collaborateur peut répondre, ajouter une note interne, réaffecter, changer la priorité, mettre en attente (client ou fournisseur), résoudre, rendre la main à l'assistant ou **clôturer** ;
+   - **rouvrir** une conversation résolue ou clôturée : réservé à un collaborateur, qui la prend alors en charge (le chatbot reste suspendu).
 5. **Côté client** : interrogation toutes les 3 s pendant l'intervention humaine, 8 s sinon. Pour un client de l'espace client, une notification « Réponse d'un conseiller » est envoyée.
 6. **E-mail au client** depuis la conversation :
    - statut « accepté par le service d'envoi » : **la distribution n'est jamais annoncée comme garantie** ;
    - statut « non envoyé (service non configuré) » si l'envoi n'est pas paramétré.
+   - modèles administrables (« Modèles ») avec les variables `{{client.prenom}}`, `{{conversation.reference}}`, `{{conseiller.nom}}` et `{{cabinet.nom}}`. La référence de conversation n'est substituée que dans ces e-mails, jamais dans les réponses du chatbot ;
+   - chaque envoi est tracé dans « E-mails envoyés » sur la conversation.
 7. **Escalade** : passé le délai cible sans prise en charge, une relance est envoyée une fois par transfert (tâche planifiée).
 
 ## 6. Apprentissage
@@ -148,11 +151,18 @@ Les indicateurs portent sur les conversations **ouvertes pendant la période**. 
   - cookie `md_chat` aléatoire, déposé seulement à la première ouverture ; seule son empreinte SHA-256 est stockée ;
   - IP conservée sous forme d'empreinte uniquement.
 - **Client** : une conversation n'est lisible que par son propriétaire (contrôle sur `client_id`). Les données dynamiques ne concernent que lui.
-- **Protections des API** : contrôle d'origine sur les requêtes d'écriture et limitation de débit (création : 20 par heure ; messages : 40 par 5 minutes et par conversation).
+- **Protections des API** :
+  - contrôle d'origine sur les requêtes d'écriture. Il bloque les requêtes intersites émises par un navigateur (CSRF), mais pas un client hors navigateur, qui peut forger ses en-têtes : la protection contre les abus repose sur les limites ci-dessous ;
+  - limitation de débit, stockée en base, donc commune à toutes les instances : création, 20 par heure et par adresse ; messages, 40 par 5 minutes et par conversation, et 120 par 5 minutes et par adresse ; e-mails de transfert, 5 par heure et par adresse (au-delà : événement `notification_rate_limited`, la conversation reste visible dans la boîte de réception) ;
+  - tailles bornées : corps JSON de 2 à 8 Ko, message de 2 000 caractères au plus, identifiants au format UUID.
+- **Appareil partagé** : un visiteur anonyme ne reprend automatiquement une conversation que dans les 48 heures suivant son dernier message, sauf si un conseiller la traite.
+- **Conversation clôturée** : toute écriture est refusée (409). Seul un collaborateur peut la rouvrir, et il la prend alors en charge.
 - **Textes** : affichés sans HTML interprété. Un message rappelle de ne communiquer ni mot de passe ni coordonnées bancaires.
 - **Conservation** (réglable, 730 jours par défaut) : les conversations de visiteurs clôturées sont supprimées ; le contenu des conversations clients est effacé, mais leur trace est conservée.
 
 ## 9. Mise en service
+
+Procédure complète (sauvegarde, migration, retour arrière, variables, tâche planifiée, activation progressive, validation) : [`mise-en-production-assistance.md`](mise-en-production-assistance.md).
 
 1. Appliquer la migration `drizzle/0005_assistance_chatbot.sql` (additive : 15 tables et une colonne `client_accounts.referent_user_id`).
 2. Base de connaissances : importer le pack de démarrage, puis relire et publier les connaissances. Compléter et publier les scénarios.

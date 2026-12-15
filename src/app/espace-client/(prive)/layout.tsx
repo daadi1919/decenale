@@ -13,7 +13,7 @@ export default async function PriveLayout({ children }: { children: React.ReactN
   const name = [me.firstName, me.lastName].filter(Boolean).join(' ') || me.email;
   return (
     <div className="container-site grid gap-6 py-6 lg:grid-cols-[230px_1fr] lg:py-10">
-      <aside className="lg:sticky lg:top-6 lg:self-start">
+      <aside className="min-w-0 lg:sticky lg:top-6 lg:self-start">
         <p className="mb-3 truncate text-sm text-muted">
           Connecté : <span className="font-semibold text-navy">{name}</span>
         </p>

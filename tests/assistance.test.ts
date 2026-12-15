@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { analyze, buildIndex, buildSynonyms, containsPhrase, correctToken, buildVocabulary, decide, match, normalize, smallTalk, splitIntents, type Candidate, type MatchDoc } from '../src/lib/assistance/nlu.ts';
-import { anonymize, renderAnswer, variablesIn, plain } from '../src/lib/assistance/text.ts';
+import { anonymize, renderAnswer, variablesIn, plain, STAFF_EMAIL_EXTRA_VARIABLES } from '../src/lib/assistance/text.ts';
 import { advance, evaluateCondition, parseInput, requiresAuth, startState, validateDefinition, type ScenarioDefinition } from '../src/lib/assistance/scenario.ts';
 import { selectAssignee, type AgentCandidate } from '../src/lib/assistance/assign.ts';
 import { canChat, canTransition, computeBoost, isOpenAt, knowledgeUsable, audienceAllows, isSensitiveKind, parseChatSettings } from '../src/lib/assistance/config.ts';
@@ -101,6 +101,9 @@ test('variables : liste fermée, inconnues signalées, données client exigent u
   assert.equal(variablesIn('Appelez {{cabinet.telephone}}').needsAuth, false);
   assert.equal(renderAnswer('Bonjour {{client.prenom}} {{autre}}', { 'client.prenom': 'Alex' }), 'Bonjour Alex ');
   assert.equal(renderAnswer('{{contrat.numero}}', {}), 'non renseigné');
+  // La référence de conversation n'est substituée que dans les e-mails des collaborateurs.
+  assert.equal(renderAnswer('Demande {{conversation.reference}}', { 'conversation.reference': 'CV-1' }), 'Demande ');
+  assert.equal(renderAnswer('Demande {{conversation.reference}}', { 'conversation.reference': 'CV-1' }, STAFF_EMAIL_EXTRA_VARIABLES), 'Demande CV-1');
   assert.equal(plain('a\u0000b<script>'), 'ab<script>');
 });
 
@@ -193,7 +196,9 @@ test('droits : administrateur toujours autorisé, autres rôles selon les régla
 
 test('transitions : un conseiller actif n’est jamais remplacé par le chatbot sans action explicite', () => {
   assert.equal(canTransition('human_active', 'bot_active'), true);
-  assert.equal(canTransition('closed', 'human_active'), false);
+  assert.equal(canTransition('closed', 'bot_active'), false); // seul un collaborateur rouvre
+  assert.equal(canTransition('closed', 'human_active'), true);
+  assert.equal(canTransition('resolved', 'human_active'), true);
   assert.equal(canTransition('waiting_assignment', 'assigned'), true);
 });
 

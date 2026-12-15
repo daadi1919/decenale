@@ -10,11 +10,12 @@ import { and, desc, eq, notInArray } from 'drizzle-orm';
 import { db } from '@/lib/db';
 import { chatConversations, type ChatConversation } from '@/lib/db/schema';
 import { getCurrentClient } from '@/lib/espace-client/client-auth';
-import type { Channel } from './config';
+import { HUMAN_STATES, type Channel, type ConversationState } from './config';
 import { getChatSettings } from './server';
 
 export const VISITOR_COOKIE = 'md_chat';
 const VISITOR_DAYS = 30;
+const PUBLIC_RESUME_MS = 48 * 3600 * 1000;
 
 export const hashToken = (t: string) => createHash('sha256').update(t).digest('hex');
 
@@ -61,7 +62,11 @@ export async function latestOpenConversation(actor: ChatActor): Promise<ChatConv
     .where(and(eq(chatConversations.channel, actor.channel), ownership(actor), notInArray(chatConversations.state, ['closed', 'archived'])))
     .orderBy(desc(chatConversations.lastMessageAt))
     .limit(1);
-  return c ?? null;
+  if (!c) return null;
+  // Visiteur anonyme (appareil éventuellement partagé) : reprise automatique limitée à 48 h,
+  // sauf si un conseiller traite la conversation (la réponse doit rester retrouvable).
+  if (!actor.clientId && !HUMAN_STATES.includes(c.state as ConversationState) && Date.now() - c.lastMessageAt.getTime() > PUBLIC_RESUME_MS) return null;
+  return c;
 }
 
 export async function listConversations(actor: ChatActor, limit = 30) {

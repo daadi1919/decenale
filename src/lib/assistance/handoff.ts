@@ -1,4 +1,5 @@
 import 'server-only';
+import { rateLimit } from '@/lib/security/rate-limit';
 /**
  * Transfert vers un conseiller et actions des collaborateurs. Toutes les transitions sont
  * conditionnelles en base (état attendu, numéro de transfert, collaborateur affecté) : un double
@@ -158,6 +159,11 @@ export async function notifyStaff(conv: ChatConversation, opts: { escalation?: b
   if (!recipients.length) {
     await chatEvent('notification_skipped', { conversationId: conv.id, data: { reason: 'Aucun destinataire' } });
     return { sent: 0 };
+  }
+  // Anti-abus : au plus 5 e-mails de transfert par heure pour une même adresse (empreinte) du site public.
+  if (!opts.escalation && conv.channel === 'public' && conv.ipHash && !(await rateLimit(`chat-notify:${conv.ipHash}`, 5, 3600))) {
+    await chatEvent('notification_rate_limited', { conversationId: conv.id, data: { reason: 'Trop de transferts depuis la même adresse' } });
+    return { sent: 0, limited: true };
   }
   if (!process.env.RESEND_API_KEY || !process.env.NOTIFY_FROM_EMAIL) {
     await chatEvent('notification_not_configured', { conversationId: conv.id, data: { recipients: recipients.length } });
@@ -346,6 +352,34 @@ export async function resolve(convId: string, user: SessionUser | null, by: 'sta
     payload: settings.conversation.askSatisfaction && row.satisfaction === null ? { satisfaction: true } : {},
   });
   return { ok: true, message: 'Conversation résolue.' };
+}
+
+/** Clôture définitive (le client ne peut plus écrire ; seul un collaborateur peut la rouvrir). */
+export async function closeConversation(convId: string, user: SessionUser): Promise<ActionOutcome> {
+  const conv = await loadConv(convId);
+  if (!conv) return { ok: false, message: 'Conversation introuvable.' };
+  if (conv.assignedToId && conv.assignedToId !== user.id && !(await hasChat(user, 'chat:supervise'))) return { ok: false, message: 'Seul le collaborateur affecté ou un superviseur peut clôturer.' };
+  const row = await transition(convId, 'closed', { closedAt: new Date(), resolvedAt: conv.resolvedAt ?? new Date(), resolvedBy: conv.resolvedBy ?? 'staff', context: { ...(conv.context ?? {}), pending: null, scenario: null } }, { userId: user.id, event: 'closed' });
+  if (!row) return { ok: false, message: 'Action impossible dans l’état actuel.' };
+  await postMessage(row, { author: 'system', kind: 'system', body: 'Cette conversation est clôturée. Pour une nouvelle demande, ouvrez une nouvelle conversation.' });
+  return { ok: true, message: 'Conversation clôturée.' };
+}
+
+/** Réouverture par un collaborateur, qui la prend en charge (le chatbot reste suspendu). */
+export async function reopenConversation(convId: string, user: SessionUser): Promise<ActionOutcome> {
+  const conv = await loadConv(convId);
+  if (!conv) return { ok: false, message: 'Conversation introuvable.' };
+  if (conv.state !== 'resolved' && conv.state !== 'closed') return { ok: false, message: 'La conversation est déjà ouverte.' };
+  const row = await transition(
+    convId,
+    'human_active',
+    { assignedToId: user.id, assignedAt: new Date(), resolvedAt: null, resolvedBy: null, closedAt: null, handoffSeq: conv.handoffSeq + 1, notifiedSeq: conv.handoffSeq + 1, handoffReason: 'staff', handoffAt: new Date() },
+    { userId: user.id, event: 'reopened', data: { by: 'staff', from: conv.state } },
+  );
+  if (!row) return { ok: false, message: 'Action impossible dans l’état actuel.' };
+  if (conv.assignedToId !== user.id) await recordAssignment(convId, 'take', user.id, conv.assignedToId, user.id);
+  await postMessage(row, { author: 'system', kind: 'system', body: `La conversation est rouverte par ${await agentName(user.id)}.` });
+  return { ok: true, message: 'Conversation rouverte et prise en charge.' };
 }
 
 /** Rend la main à l'assistant automatique. */

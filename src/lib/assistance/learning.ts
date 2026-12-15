@@ -9,7 +9,7 @@ import 'server-only';
  * formulations soumis à validation ; les textes sont anonymisés avant toute réutilisation.
  * Aucune réponse n'est jamais créée ni modifiée sur la seule affirmation d'un utilisateur.
  */
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, isNull, lte, sql } from 'drizzle-orm';
 import { db } from '@/lib/db';
 import { chatConversations, chatKnowledge, chatMessages, chatProposals, chatSynonyms, chatUnresolved, clientAccounts, type ChatKnowledge } from '@/lib/db/schema';
 import type { SessionUser } from '@/lib/auth/session';
@@ -127,7 +127,7 @@ export async function proposeFromStaffMessage(convId: string, messageId: string,
   const [q] = await db
     .select({ body: chatMessages.body })
     .from(chatMessages)
-    .where(and(eq(chatMessages.conversationId, convId), sql`${chatMessages.author} in ('client','visitor')`, sql`${chatMessages.createdAt} <= ${m.createdAt}`))
+    .where(and(eq(chatMessages.conversationId, convId), sql`${chatMessages.author} in ('client','visitor')`, lte(chatMessages.createdAt, m.createdAt)))
     .orderBy(sql`${chatMessages.createdAt} desc`)
     .limit(1);
   const [conv] = await db.select({ category: chatConversations.lastCategory }).from(chatConversations).where(eq(chatConversations.id, convId));

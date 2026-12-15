@@ -70,6 +70,9 @@ export type AnswerVariable = (typeof ANSWER_VARIABLES)[number]['key'];
 const ALLOWED = new Set<string>(ANSWER_VARIABLES.map((v) => v.key));
 const AUTH_ONLY = new Set<string>(ANSWER_VARIABLES.filter((v) => v.auth).map((v) => v.key));
 
+/** Variable propre aux e-mails envoyés par un collaborateur depuis une conversation. */
+export const STAFF_EMAIL_EXTRA_VARIABLES = ['conversation.reference'] as const;
+
 /** Variables utilisées dans un texte (inconnues comprises, pour les signaler à l'administrateur). */
 export function variablesIn(text: string): { known: string[]; unknown: string[]; needsAuth: boolean } {
   const all = [...new Set([...text.matchAll(/\{\{\s*([\w.]+)\s*\}\}/g)].map((m) => m[1]!))];
@@ -78,9 +81,9 @@ export function variablesIn(text: string): { known: string[]; unknown: string[];
 }
 
 /** Insère uniquement les valeurs fournies ; une variable absente est remplacée par un texte neutre. */
-export function renderAnswer(text: string, values: Partial<Record<string, string>>): string {
+export function renderAnswer(text: string, values: Partial<Record<string, string>>, extra: readonly string[] = []): string {
   return text.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (_, k: string) => {
-    if (!ALLOWED.has(k) && k !== 'conseiller') return '';
+    if (!ALLOWED.has(k) && k !== 'conseiller' && !extra.includes(k)) return '';
     const v = values[k];
     return v === undefined || v === null || v === '' ? 'non renseigné' : v;
   });

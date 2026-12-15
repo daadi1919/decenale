@@ -119,21 +119,27 @@ async function ConversationPane({ user, id }: { user: SessionUser; id: string })
               {assignedName && <Badge>Affectée à {assignedName}</Badge>}
             </div>
           </div>
-          {canHandle && !closed && (
+          {canHandle && c.state !== 'archived' && (
             <div className="flex flex-wrap gap-2">
-              {!mine && (!c.assignedToId || !human) && (
+              {(c.state === 'resolved' || c.state === 'closed') && (
+                <RunButton action={cmd('reopen')} className="btn btn-sm">
+                  Rouvrir et prendre en charge
+                </RunButton>
+              )}
+              {!closed && c.state !== 'resolved' && !mine && (!c.assignedToId || !human) && (
                 <RunButton action={takeOverAction.bind(null, id)} className="btn btn-sm">
                   Prendre en charge
                 </RunButton>
               )}
-              {mine && c.state !== 'human_active' && (
+              {!closed && c.state !== 'resolved' && mine && c.state !== 'human_active' && (
                 <RunButton action={takeOverAction.bind(null, id)} className="btn btn-sm">
                   Reprendre la main
                 </RunButton>
               )}
               {(mine || canSupervise) && human && <RunButton action={cmd('resolve')}>Marquer résolue</RunButton>}
               {(mine || canSupervise) && human && <RunButton action={cmd('bot')}>Rendre la main à l’assistant</RunButton>}
-              {!human && c.state !== 'resolved' && <RunButton action={cmd('resolve')}>Marquer résolue</RunButton>}
+              {!human && !closed && c.state !== 'resolved' && <RunButton action={cmd('resolve')}>Marquer résolue</RunButton>}
+              {!closed && (mine || canSupervise || !c.assignedToId) && <RunButton action={cmd('close')}>Clôturer</RunButton>}
             </div>
           )}
         </header>
