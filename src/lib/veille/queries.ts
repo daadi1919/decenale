@@ -141,14 +141,7 @@ export async function getCampaign(id: string) {
     db.select().from(veilleSyncStates).where(eq(veilleSyncStates.campaignId, id)),
     db.select().from(veilleJobs).where(eq(veilleJobs.campaignId, id)).orderBy(desc(veilleJobs.createdAt)).limit(10),
   ]);
-  // Totaux mesurés en base pour les entreprises rattachées à la campagne (collecte et enrichissement confondus).
-  const [totals] = await db.execute<{ companies: number; people: number; phones: number; emails: number }>(sql`
-    select
-      (select count(*)::int from veille_company_campaigns cc where cc.campaign_id = ${id}) as companies,
-      (select count(distinct m.person_id)::int from veille_mandates m join veille_company_campaigns cc on cc.company_id = m.company_id where cc.campaign_id = ${id}) as people,
-      (select count(*)::int from veille_contacts k join veille_company_campaigns cc on cc.company_id = k.company_id where cc.campaign_id = ${id} and k.kind = 'phone') as phones,
-      (select count(*)::int from veille_contacts k join veille_company_campaigns cc on cc.company_id = k.company_id where cc.campaign_id = ${id} and k.kind = 'email') as emails`);
-  return { campaign: c, nafIds: naf.map((n) => n.id), groupIds: groups.map((g) => g.id), states, jobs, totals: totals ?? { companies: 0, people: 0, phones: 0, emails: 0 } };
+  return { campaign: c, nafIds: naf.map((n) => n.id), groupIds: groups.map((g) => g.id), states, jobs };
 }
 
 /* ───── Entreprises ───── */
