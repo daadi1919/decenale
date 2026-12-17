@@ -24,7 +24,7 @@ export const kobaltConnector: PartnerConnector = {
   label: 'Kobalt Assurances (adaptateur dédié)',
   description: 'Adaptateur réservé à une intégration Kobalt nécessitant une logique spécifique.',
   pending:
-    'En attente de la documentation technique officielle et des accès (Sandbox et Production). Aucune opération n’est disponible : les déclarations rattachées à ce partenaire sont traitées par le cabinet.',
+    'Un jeton seul ne suffit pas à configurer l’intégration : il faut aussi l’URL de l’API, le mode d’authentification et la documentation des opérations. Si Kobalt vous a fourni une API REST/JSON documentée, choisissez le connecteur « API HTTP/JSON configurable », puis saisissez le jeton dans l’environnement concerné, rubrique « Identifiants ». Ne placez jamais le jeton dans les notes ou les en-têtes non secrets.',
   configurable: false,
   supports: (_rt, op) => SUPPORTED.includes(op),
   execute: async () => ({ ok: false, kind: 'unsupported', error: 'Intégration Kobalt en attente de documentation : opération indisponible.' }),

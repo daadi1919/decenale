@@ -4,8 +4,8 @@ import { db } from '@/lib/db';
 import { partners } from '@/lib/db/schema';
 import { requireEc } from '@/lib/espace-client/server';
 import { CONNECTORS, getConnector } from '@/lib/espace-client/connectors/registry';
-import { savePartner } from '@/lib/espace-client/actions/admin-partners';
-import { ActionForm } from '@/components/admin/ActionForm';
+import { deletePartner, savePartner } from '@/lib/espace-client/actions/admin-partners';
+import { ActionForm, DangerButton } from '@/components/admin/ActionForm';
 import { Badge, Card, PageHeader, Table, td } from '@/components/admin/ui';
 import { dateFr } from '@/components/admin/espace-client/parts';
 
@@ -22,7 +22,7 @@ export default async function PartnersPage() {
       />
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="lg:col-span-2">
-          <Table head={['Partenaire', 'Connecteur', 'Environnement', 'État', 'Dernier test']}>
+          <Table head={['Partenaire', 'Connecteur', 'Environnement', 'État', 'Dernier test', '']}>
             {rows.map((p) => {
               const test = p.lastTestResult as { ok?: boolean; error?: string } | null;
               return (
@@ -35,12 +35,15 @@ export default async function PartnersPage() {
                   <td className={td}>{p.environment === 'production' ? <Badge tone="bg-red-100 text-red-800">Production</Badge> : <Badge>Test (sandbox)</Badge>}</td>
                   <td className={td}>{p.active ? <Badge tone="bg-emerald-100 text-emerald-800">Actif</Badge> : <Badge>Inactif</Badge>}</td>
                   <td className={td}>{p.lastTestAt ? `${dateFr(p.lastTestAt)} · ${test?.ok ? 'réussi' : 'échec'}` : 'jamais testé'}</td>
+                  <td className={td}>
+                    {p.active ? <span className="text-xs text-muted">Désactiver avant suppression</span> : <DangerButton action={deletePartner.bind(null, p.id)} label="Supprimer" confirmLabel={`Supprimer ${p.name}`} />}
+                  </td>
                 </tr>
               );
             })}
             {!rows.length && (
               <tr>
-                <td className={td} colSpan={5}>Aucun partenaire. Sans partenaire, les déclarations sont conservées et traitées par le cabinet.</td>
+                <td className={td} colSpan={6}>Aucun partenaire. Sans partenaire, les déclarations sont conservées et traitées par le cabinet.</td>
               </tr>
             )}
           </Table>

@@ -6,7 +6,20 @@
  */
 import { and, eq, isNotNull, isNull } from 'drizzle-orm';
 import { db } from '@/lib/db';
-import { claims, partnerFieldMappings, partnerProducts, partnerStatusMappings, partners, claimClientStatuses } from '@/lib/db/schema';
+import {
+  chatKnowledge,
+  chatScenarios,
+  claimClientStatuses,
+  claims,
+  contracts,
+  leads,
+  partnerExternalRefs,
+  partnerFieldMappings,
+  partnerProducts,
+  partners,
+  partnerStatusMappings,
+  partnerTransmissions,
+} from '@/lib/db/schema';
 import type { ActionResult } from '@/lib/admin/action-result';
 import { AUTH_TYPES, CREDENTIAL_FIELDS, envConfigSchema, integrationSchema, OPERATION_KEYS, operationConfigSchema, syncSchema, webhookSchema, type OperationKey } from '../connectors/types';
 import { CONNECTORS, getConnector, partnerRuntime, readCredentials, writeCredentials } from '../connectors/registry';
@@ -101,6 +114,39 @@ export async function setPartnerActive(id: string, active: boolean): Promise<Act
   await ecLog('info', 'partenaire', `Partenaire « ${p.name} » ${active ? 'activé' : 'désactivé'} par ${g.user.email}`, { partnerId: p.id });
   refresh(page(p.id), '/admin/espace-client/partenaires');
   return done(active ? 'Partenaire activé.' : 'Partenaire désactivé : aucune transmission ni synchronisation automatique.');
+}
+
+/**
+ * Supprime uniquement une configuration partenaire inutilisée.
+ * Les partenaires rattachés à des données métier restent désactivables, mais leur historique
+ * ne doit pas être détaché silencieusement par une suppression.
+ */
+export async function deletePartner(id: string): Promise<ActionResult> {
+  const g = await guard('ec:partners');
+  if ('error' in g) return g.error;
+  const p = await loadOr(id);
+  if (!p) return fail('Partenaire inconnu.');
+  if (p.active) return fail('Désactivez le partenaire avant de le supprimer.');
+
+  const references = await Promise.all([
+    db.select({ id: leads.id }).from(leads).where(eq(leads.partnerId, p.id)).limit(1),
+    db.select({ id: contracts.id }).from(contracts).where(eq(contracts.partnerId, p.id)).limit(1),
+    db.select({ id: claims.id }).from(claims).where(eq(claims.partnerId, p.id)).limit(1),
+    db.select({ id: partnerExternalRefs.id }).from(partnerExternalRefs).where(eq(partnerExternalRefs.partnerId, p.id)).limit(1),
+    db.select({ id: partnerTransmissions.id }).from(partnerTransmissions).where(eq(partnerTransmissions.partnerId, p.id)).limit(1),
+    db.select({ id: chatKnowledge.id }).from(chatKnowledge).where(eq(chatKnowledge.partnerId, p.id)).limit(1),
+    db.select({ id: chatScenarios.id }).from(chatScenarios).where(eq(chatScenarios.partnerId, p.id)).limit(1),
+  ]);
+  const labels = ['demandes', 'contrats', 'sinistres', 'références client/entreprise', 'transmissions', 'connaissances d’assistance', 'scénarios d’assistance'];
+  const usedBy = references.flatMap((rows, i) => (rows.length ? [labels[i]!] : []));
+  if (usedBy.length) {
+    return fail(`Ce partenaire est utilisé par : ${usedBy.join(', ')}. Désactivez-le pour préserver l’historique.`);
+  }
+
+  await ecLog('warning', 'partenaire', `Partenaire « ${p.name} » supprimé par ${g.user.email}`);
+  await db.delete(partners).where(eq(partners.id, p.id));
+  refresh('/admin/espace-client/partenaires');
+  return done('Partenaire supprimé.');
 }
 
 /* ───────────── Environnements, identifiants, opérations ───────────── */
