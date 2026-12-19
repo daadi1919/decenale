@@ -5,6 +5,7 @@
   "schedules": {
     "veille-tick": { "schedule": "*/15 * * * *", "path": "/api/veille/tick", "requestMethod": "GET" },
     "espace-client-tick": { "schedule": "*/15 * * * *", "path": "/api/espace-client/tick", "requestMethod": "GET" },
-    "assistance-tick": { "schedule": "*/15 * * * *", "path": "/api/assistance/tick", "requestMethod": "GET" }
+    "assistance-tick": { "schedule": "*/15 * * * *", "path": "/api/assistance/tick", "requestMethod": "GET" },
+    "emailing-tick": { "schedule": "*/10 * * * *", "path": "/api/emailing/tick", "requestMethod": "GET" }
   }
 }

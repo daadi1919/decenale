@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { db } from '@/lib/db';
 import { leadEvents, leads, users, veilleCampaigns, veilleCompanies, veilleEvents, veilleOpportunities } from '@/lib/db/schema';
 import { requireUser } from '@/lib/auth/session';
+import { MailHistoryCard } from '@/components/admin/emailing/MailHistoryCard';
 import { can } from '@/lib/auth/permissions';
 import { LEAD_ORIGIN_LABELS, LEAD_ORIGIN_TONES, LEAD_STATUSES, LEAD_TYPE_LABELS, statusLabel, statusTone } from '@/lib/leads/status';
 import { eventLabel } from '@/lib/veille/types';
@@ -178,6 +179,7 @@ export default async function LeadPage(props: PageProps<'/admin/demandes/[id]'>)
               </ActionForm>
             </Card>
           )}
+          <MailHistoryCard leadId={lead.id} />
           <Card title="Historique">
             <ol className="grid gap-3 text-sm">
               {events.map(({ e, author }) => (

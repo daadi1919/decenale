@@ -19,6 +19,7 @@ import { CONTACT_KINDS, CONTACT_SCOPES, ENRICHMENT_STATES, EVENT_PROCESSING, TRA
 import { LEAD_ORIGIN_LABELS, statusLabel } from '@/lib/leads/status';
 import { ActionForm, DangerButton } from '@/components/admin/ActionForm';
 import { RunButton } from '@/components/admin/veille/parts';
+import { MailHistoryCard } from '@/components/admin/emailing/MailHistoryCard';
 import { Badge, Card, Empty, PageHeader, Table, td } from '@/components/admin/ui';
 
 const fmt = (d: Date | null | undefined) => (d ? d.toLocaleString('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—');
@@ -318,6 +319,10 @@ export default async function CompanyPage(props: PageProps<'/admin/veille/entrep
             </ul>
           )}
         </Card>
+      </div>
+
+      <div className="mt-6">
+        <MailHistoryCard veilleCompanyId={c.id} />
       </div>
 
       <Card title="Événements" className="mt-6">

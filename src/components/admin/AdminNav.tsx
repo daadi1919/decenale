@@ -30,6 +30,11 @@ const ICONS: Record<MenuIcon, string> = {
   bulb: 'M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.4 1 1.1 1 1.9V16h5v-.2c0-.8.4-1.5 1-1.9A6 6 0 0 0 12 3Z',
   flow: 'M5 4h5v5H5V4Zm9 11h5v5h-5v-5ZM7.5 9v4.5a1.5 1.5 0 0 0 1.5 1.5h5',
   list: 'M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01',
+  mail: 'M3 6h18v12H3V6Zm0 0 9 7 9-7',
+  send: 'M21 3 10 14M21 3l-7 18-4-7-7-4 18-7Z',
+  upload: 'M12 16V4m0 0-4 4m4-4 4 4M4 16v4h16v-4',
+  ban: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM5.6 5.6l12.8 12.8',
+  history: 'M3 12a9 9 0 1 0 3-6.7M3 4v4h4M12 7v5l3 2',
 };
 
 function Icon({ name }: { name?: MenuIcon }) {
