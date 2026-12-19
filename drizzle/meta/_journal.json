@@ -43,6 +43,13 @@
       "when": 1797339371286,
       "tag": "0005_assistance_chatbot",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797679353752,
+      "tag": "0006_emailing_prospection",
+      "breakpoints": true
     }
   ]
 }

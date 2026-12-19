@@ -8,6 +8,7 @@ import type { Permission } from '@/lib/auth/permissions';
 import type { VeillePermission } from '@/lib/veille/permissions';
 import type { EcPermission } from '@/lib/espace-client/config';
 import type { ChatPermission } from '@/lib/assistance/config';
+import type { MailPermission } from '@/lib/emailing/config';
 
 export type MenuIcon =
   | 'dashboard'
@@ -31,10 +32,15 @@ export type MenuIcon =
   | 'chart'
   | 'bulb'
   | 'flow'
-  | 'list';
+  | 'list'
+  | 'mail'
+  | 'send'
+  | 'upload'
+  | 'ban'
+  | 'history';
 
-/** Droit requis : du back-office, du module de veille, de l'espace client ou de l'assistance. */
-export type MenuPermission = { core: Permission } | { veille: VeillePermission } | { ec: EcPermission } | { chat: ChatPermission };
+/** Droit requis : du back-office, du module de veille, de l'espace client, de l'assistance ou de l'emailing. */
+export type MenuPermission = { core: Permission } | { veille: VeillePermission } | { ec: EcPermission } | { chat: ChatPermission } | { mail: MailPermission };
 
 export interface MenuLink {
   id: string;
@@ -80,6 +86,22 @@ export const ADMIN_MENU: MenuCategory[] = [
       { id: 'chat-statistiques', href: '/admin/assistance/statistiques', label: 'Statistiques', icon: 'chart', permission: { chat: 'chat:stats' }, order: 80 },
       { id: 'chat-journal', href: '/admin/assistance/journal', label: 'Journal', icon: 'list', permission: { chat: 'chat:logs' }, order: 90 },
       { id: 'chat-parametres', href: '/admin/assistance/parametres', label: 'Paramètres', icon: 'settings', permission: { chat: 'chat:settings' }, order: 100 },
+    ],
+  },
+  {
+    id: 'emailing',
+    label: 'Emailing & Prospection',
+    order: 17,
+    links: [
+      { id: 'mail-dashboard', href: '/admin/emailing', label: 'Tableau de bord', icon: 'dashboard', permission: { mail: 'mail:read' }, order: 10 },
+      { id: 'mail-contacts', href: '/admin/emailing/contacts', label: 'Contacts', icon: 'users', permission: { mail: 'mail:contacts' }, order: 20 },
+      { id: 'mail-listes', href: '/admin/emailing/listes', label: 'Listes de contacts', icon: 'list', permission: { mail: 'mail:contacts' }, order: 30 },
+      { id: 'mail-imports', href: '/admin/emailing/importations', label: 'Importations', icon: 'upload', permission: { mail: 'mail:contacts' }, order: 40 },
+      { id: 'mail-campagnes', href: '/admin/emailing/campagnes', label: 'Campagnes', icon: 'send', permission: { mail: 'mail:read' }, order: 50 },
+      { id: 'mail-modeles', href: '/admin/emailing/modeles', label: 'Modèles d’e-mails', icon: 'mail', permission: { mail: 'mail:templates' }, order: 60 },
+      { id: 'mail-historique', href: '/admin/emailing/historique', label: 'Historique des envois', icon: 'history', permission: { mail: 'mail:read' }, order: 70 },
+      { id: 'mail-exclusions', href: '/admin/emailing/exclusions', label: 'Liste d’exclusion', icon: 'ban', permission: { mail: 'mail:suppressions' }, order: 80 },
+      { id: 'mail-configuration', href: '/admin/emailing/configuration', label: 'Configuration', icon: 'settings', permission: { mail: 'mail:settings' }, order: 90 },
     ],
   },
   {
@@ -172,7 +194,8 @@ export function menuPermissions(menu: MenuCategory[]): MenuPermission[] {
   return out;
 }
 
-export const permissionKey = (p: MenuPermission) => ('core' in p ? `core:${p.core}` : 'veille' in p ? `veille:${p.veille}` : 'ec' in p ? `ec:${p.ec}` : `chat:${p.chat}`);
+export const permissionKey = (p: MenuPermission) =>
+  'core' in p ? `core:${p.core}` : 'veille' in p ? `veille:${p.veille}` : 'ec' in p ? `ec:${p.ec}` : 'chat' in p ? `chat:${p.chat}` : `mail:${p.mail}`;
 
 /** Lien actif : correspondance exacte pour le tableau de bord, sinon préfixe de chemin. */
 export function isActiveHref(pathname: string, href: string): boolean {

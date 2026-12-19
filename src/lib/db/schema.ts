@@ -2049,3 +2049,350 @@ export type VeilleContact = typeof veilleContacts.$inferSelect;
 export type VeilleJob = typeof veilleJobs.$inferSelect;
 export type VeilleOpportunity = typeof veilleOpportunities.$inferSelect;
 export type VeilleSource = typeof veilleSources.$inferSelect;
+
+/* ───────────────────────── Emailing & Prospection ───────────────────────── */
+
+export const mailCampaignStatusEnum = pgEnum('mail_campaign_status', ['draft', 'scheduled', 'active', 'paused', 'waiting_quota', 'completed', 'cancelled', 'error']);
+export const mailMessageStatusEnum = pgEnum('mail_message_status', [
+  'pending',
+  'processing',
+  'accepted',
+  'delivered',
+  'delayed',
+  'bounced',
+  'failed',
+  'complained',
+  'unsubscribed',
+  'cancelled',
+  'uncertain',
+]);
+
+/** Contacts de prospection : un contact existe une seule fois et peut appartenir à plusieurs listes. */
+export const mailContacts = pgTable(
+  'mail_contacts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    civility: text('civility'),
+    lastName: text('last_name'),
+    firstName: text('first_name'),
+    companyName: text('company_name'),
+    commercialName: text('commercial_name'),
+    jobTitle: text('job_title'),
+    email: text('email'),
+    /** Adresse normalisée (minuscules, sans espaces) : clé de dédoublonnage. */
+    emailNormalized: text('email_normalized'),
+    phone: text('phone'),
+    siren: text('siren'),
+    siret: text('siret'),
+    nafCode: text('naf_code'),
+    activity: text('activity'),
+    address: text('address'),
+    postalCode: text('postal_code'),
+    city: text('city'),
+    department: text('department'),
+    website: text('website'),
+    source: text('source'),
+    collectedAt: date('collected_at'),
+    /** unknown | opt_in | legitimate_interest | refused */
+    consentStatus: text('consent_status').notNull().default('unknown'),
+    consentProof: text('consent_proof'),
+    consentAt: timestamp('consent_at', { withTimezone: true }),
+    /** active | unsubscribed | bounced | complained | excluded | invalid */
+    status: text('status').notNull().default('active'),
+    unsubscribedAt: timestamp('unsubscribed_at', { withTimezone: true }),
+    tags: text('tags').array().notNull().default(sql`'{}'::text[]`),
+    notes: text('notes').notNull().default(''),
+    customFields: jsonb('custom_fields').$type<Record<string, string>>().notNull().default({}),
+    lastSentAt: timestamp('last_sent_at', { withTimezone: true }),
+    sentCount: integer('sent_count').notNull().default(0),
+    /** Rattachements fiables aux fiches existantes (SIREN identique, adresse e-mail identique). */
+    veilleCompanyId: uuid('veille_company_id').references(() => veilleCompanies.id, { onDelete: 'set null' }),
+    leadId: uuid('lead_id').references(() => leads.id, { onDelete: 'set null' }),
+    importId: uuid('import_id'),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('mail_contacts_email_uq').on(t.emailNormalized),
+    index('mail_contacts_siret_idx').on(t.siret),
+    index('mail_contacts_siren_idx').on(t.siren),
+    index('mail_contacts_status_idx').on(t.status),
+    index('mail_contacts_dept_idx').on(t.department),
+    index('mail_contacts_veille_idx').on(t.veilleCompanyId),
+    index('mail_contacts_lead_idx').on(t.leadId),
+  ],
+);
+
+/** Champs personnalisés dynamiques (valeurs stockées dans mail_contacts.custom_fields). */
+export const mailCustomFields = pgTable('mail_custom_fields', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  key: text('key').notNull().unique(),
+  label: text('label').notNull(),
+  /** text | number | date | url */
+  type: text('type').notNull().default('text'),
+  fallback: text('fallback').notNull().default(''),
+  position: integer('position').notNull().default(0),
+  active: boolean('active').notNull().default(true),
+  ...timestamps,
+});
+
+export const mailLists = pgTable('mail_lists', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  name: text('name').notNull().unique(),
+  description: text('description').notNull().default(''),
+  /** manual | dynamic */
+  kind: text('kind').notNull().default('manual'),
+  criteria: jsonb('criteria').$type<Record<string, unknown>>().notNull().default({}),
+  ...timestamps,
+});
+
+export const mailListMembers = pgTable(
+  'mail_list_members',
+  {
+    listId: uuid('list_id')
+      .notNull()
+      .references(() => mailLists.id, { onDelete: 'cascade' }),
+    contactId: uuid('contact_id')
+      .notNull()
+      .references(() => mailContacts.id, { onDelete: 'cascade' }),
+    addedAt: timestamp('added_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.listId, t.contactId] }), index('mail_list_members_contact_idx').on(t.contactId)],
+);
+
+/** Importations : fichier analysé (lignes conservées jusqu'à la validation), correspondances, rapport. */
+export const mailImports = pgTable(
+  'mail_imports',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    filename: text('filename').notNull(),
+    format: text('format').notNull(),
+    encoding: text('encoding'),
+    delimiter: text('delimiter'),
+    sheets: jsonb('sheets').$type<string[]>().notNull().default([]),
+    sheet: text('sheet'),
+    /** Lignes brutes de chaque feuille, effacées après la validation (minimisation). */
+    raw: jsonb('raw').$type<Record<string, string[][]>>(),
+    headerRow: integer('header_row').notNull().default(0),
+    mapping: jsonb('mapping').$type<Record<string, string>>().notNull().default({}),
+    options: jsonb('options').$type<Record<string, unknown>>().notNull().default({}),
+    /** draft | completed | failed | cancelled */
+    status: text('status').notNull().default('draft'),
+    report: jsonb('report').$type<Record<string, unknown>>(),
+    createdById: uuid('created_by_id').references(() => users.id, { onDelete: 'set null' }),
+    completedAt: timestamp('completed_at', { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [index('mail_imports_created_idx').on(t.createdAt)],
+);
+
+export const mailTemplates = pgTable('mail_templates', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  name: text('name').notNull(),
+  description: text('description').notNull().default(''),
+  subject: text('subject').notNull().default(''),
+  html: text('html').notNull().default(''),
+  text: text('text').notNull().default(''),
+  /** draft | active | inactive */
+  status: text('status').notNull().default('draft'),
+  currentVersion: integer('current_version').notNull().default(0),
+  ...timestamps,
+});
+
+/** Versions figées d'un modèle : une campagne lancée garde la version qui lui a été affectée. */
+export const mailTemplateVersions = pgTable(
+  'mail_template_versions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    templateId: uuid('template_id')
+      .notNull()
+      .references(() => mailTemplates.id, { onDelete: 'cascade' }),
+    version: integer('version').notNull(),
+    subject: text('subject').notNull(),
+    html: text('html').notNull(),
+    text: text('text').notNull(),
+    createdById: uuid('created_by_id').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('mail_template_versions_uq').on(t.templateId, t.version)],
+);
+
+export const mailCampaigns = pgTable(
+  'mail_campaigns',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    name: text('name').notNull(),
+    description: text('description').notNull().default(''),
+    templateId: uuid('template_id').references(() => mailTemplates.id, { onDelete: 'set null' }),
+    /** Version figée à l'activation. */
+    templateVersionId: uuid('template_version_id').references(() => mailTemplateVersions.id, { onDelete: 'restrict' }),
+    providerKey: text('provider_key').notNull().default('resend'),
+    fromName: text('from_name').notNull().default(''),
+    fromEmail: text('from_email').notNull().default(''),
+    replyTo: text('reply_to').notNull().default(''),
+    startAt: timestamp('start_at', { withTimezone: true }),
+    endAt: timestamp('end_at', { withTimezone: true }),
+    /** Jours ISO autorisés (1 = lundi … 7 = dimanche). Vide : jours de la configuration. */
+    sendDays: integer('send_days').array().notNull().default(sql`'{}'::integer[]`),
+    /** Plage horaire « HH:MM » (vide : plage de la configuration). */
+    windowStart: text('window_start').notNull().default(''),
+    windowEnd: text('window_end').notNull().default(''),
+    dailyLimit: integer('daily_limit'),
+    priority: integer('priority').notNull().default(0),
+    status: mailCampaignStatusEnum('status').notNull().default('draft'),
+    /** Motif de suspension : quota (reprise automatique), configuration, conformité, manuel. */
+    pauseReason: text('pause_reason'),
+    lastError: text('last_error'),
+    confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
+    confirmedById: uuid('confirmed_by_id').references(() => users.id, { onDelete: 'set null' }),
+    audienceBuiltAt: timestamp('audience_built_at', { withTimezone: true }),
+    completedAt: timestamp('completed_at', { withTimezone: true }),
+    archivedAt: timestamp('archived_at', { withTimezone: true }),
+    createdById: uuid('created_by_id').references(() => users.id, { onDelete: 'set null' }),
+    ...timestamps,
+  },
+  (t) => [index('mail_campaigns_status_idx').on(t.status)],
+);
+
+export const mailCampaignLists = pgTable(
+  'mail_campaign_lists',
+  {
+    campaignId: uuid('campaign_id')
+      .notNull()
+      .references(() => mailCampaigns.id, { onDelete: 'cascade' }),
+    listId: uuid('list_id')
+      .notNull()
+      .references(() => mailLists.id, { onDelete: 'restrict' }),
+  },
+  (t) => [primaryKey({ columns: [t.campaignId, t.listId] })],
+);
+
+/** File d'attente persistante et historique individuel de chaque e-mail. */
+export const mailMessages = pgTable(
+  'mail_messages',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    /** campaign | test */
+    kind: text('kind').notNull().default('campaign'),
+    campaignId: uuid('campaign_id').references(() => mailCampaigns.id, { onDelete: 'cascade' }),
+    contactId: uuid('contact_id').references(() => mailContacts.id, { onDelete: 'set null' }),
+    toEmail: text('to_email').notNull(),
+    toEmailNormalized: text('to_email_normalized').notNull(),
+    templateVersionId: uuid('template_version_id').references(() => mailTemplateVersions.id, { onDelete: 'set null' }),
+    providerKey: text('provider_key').notNull(),
+    /** Contenu personnalisé figé au premier essai : les nouvelles tentatives envoient exactement le même message. */
+    subject: text('subject'),
+    html: text('html'),
+    text: text('text'),
+    status: mailMessageStatusEnum('status').notNull().default('pending'),
+    /** Clé d'idempotence stable transmise au fournisseur à chaque tentative. */
+    idempotencyKey: text('idempotency_key').notNull().unique(),
+    scheduledFor: timestamp('scheduled_for', { withTimezone: true }).notNull().defaultNow(),
+    nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }),
+    firstAttemptAt: timestamp('first_attempt_at', { withTimezone: true }),
+    processedAt: timestamp('processed_at', { withTimezone: true }),
+    sentAt: timestamp('sent_at', { withTimezone: true }),
+    deliveredAt: timestamp('delivered_at', { withTimezone: true }),
+    providerMessageId: text('provider_message_id'),
+    attempts: integer('attempts').notNull().default(0),
+    lastError: text('last_error'),
+    lockedBy: text('locked_by'),
+    lockedAt: timestamp('locked_at', { withTimezone: true }),
+    /** Jour métier (fuseau de la configuration) et jour fournisseur des quotas réservés. */
+    quotaDay: text('quota_day'),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('mail_messages_campaign_email_uq').on(t.campaignId, t.toEmailNormalized),
+    uniqueIndex('mail_messages_provider_uq').on(t.providerKey, t.providerMessageId),
+    index('mail_messages_queue_idx').on(t.status, t.nextAttemptAt),
+    index('mail_messages_campaign_idx').on(t.campaignId, t.status),
+    index('mail_messages_contact_idx').on(t.contactId),
+    index('mail_messages_email_idx').on(t.toEmailNormalized),
+  ],
+);
+
+/** Événements reçus des fournisseurs (webhooks), dédupliqués par identifiant. */
+export const mailEvents = pgTable(
+  'mail_events',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    providerKey: text('provider_key').notNull(),
+    eventId: text('event_id').notNull(),
+    type: text('type').notNull(),
+    messageId: uuid('message_id').references(() => mailMessages.id, { onDelete: 'set null' }),
+    providerMessageId: text('provider_message_id'),
+    data: jsonb('data').$type<Record<string, unknown>>().notNull().default({}),
+    occurredAt: timestamp('occurred_at', { withTimezone: true }),
+    receivedAt: timestamp('received_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('mail_events_uq').on(t.providerKey, t.eventId), index('mail_events_message_idx').on(t.messageId)],
+);
+
+/** Liste d'exclusion globale (désinscriptions, rejets définitifs, plaintes, oppositions). */
+export const mailSuppressions = pgTable('mail_suppressions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  emailNormalized: text('email_normalized').notNull().unique(),
+  /** unsubscribed | bounced | complained | manual | opposition | provider */
+  reason: text('reason').notNull(),
+  source: text('source').notNull().default(''),
+  note: text('note').notNull().default(''),
+  contactId: uuid('contact_id').references(() => mailContacts.id, { onDelete: 'set null' }),
+  createdById: uuid('created_by_id').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Compteurs de quotas réservés (clé : portée + jour ou mois). Mis à jour sous verrou transactionnel. */
+export const mailQuotaCounters = pgTable('mail_quota_counters', {
+  key: text('key').primaryKey(),
+  count: integer('count').notNull().default(0),
+  /** Consommation constatée chez le fournisseur (en-têtes de réponse), envois hors module compris. */
+  observed: integer('observed'),
+  exhausted: boolean('exhausted').notNull().default(false),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Fournisseurs d'envoi : secrets chiffrés (AES-256-GCM, clé maîtresse hors base). */
+export const mailProviders = pgTable('mail_providers', {
+  key: text('key').primaryKey(),
+  active: boolean('active').notNull().default(false),
+  apiKeyEncrypted: text('api_key_encrypted'),
+  apiKeyHint: text('api_key_hint'),
+  webhookSecretEncrypted: text('webhook_secret_encrypted'),
+  domain: text('domain').notNull().default(''),
+  fromName: text('from_name').notNull().default(''),
+  fromEmail: text('from_email').notNull().default(''),
+  replyTo: text('reply_to').notNull().default(''),
+  /** Plafonds du forfait souscrit (0 : pas de plafond quotidien). */
+  planDailyCap: integer('plan_daily_cap').notNull().default(100),
+  planMonthlyCap: integer('plan_monthly_cap').notNull().default(3000),
+  lastTestAt: timestamp('last_test_at', { withTimezone: true }),
+  lastTestOk: boolean('last_test_ok'),
+  lastTestMessage: text('last_test_message'),
+  ...timestamps,
+});
+
+/** Journal des actions sensibles du module (clés, activations, exclusions). */
+export const mailAudit = pgTable(
+  'mail_audit',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    action: text('action').notNull(),
+    userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
+    target: text('target'),
+    data: jsonb('data').$type<Record<string, unknown>>(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('mail_audit_created_idx').on(t.createdAt)],
+);
+
+export type MailContact = typeof mailContacts.$inferSelect;
+export type MailList = typeof mailLists.$inferSelect;
+export type MailImport = typeof mailImports.$inferSelect;
+export type MailTemplate = typeof mailTemplates.$inferSelect;
+export type MailTemplateVersion = typeof mailTemplateVersions.$inferSelect;
+export type MailCampaign = typeof mailCampaigns.$inferSelect;
+export type MailMessage = typeof mailMessages.$inferSelect;
+export type MailCustomField = typeof mailCustomFields.$inferSelect;
+export type MailProviderRow = typeof mailProviders.$inferSelect;
+export type MailCampaignStatus = (typeof mailCampaignStatusEnum.enumValues)[number];
+export type MailMessageStatus = (typeof mailMessageStatusEnum.enumValues)[number];
