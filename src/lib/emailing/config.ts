@@ -217,7 +217,9 @@ export const SENDING_DEFAULTS = {
   trackOpens: false,
   trackClicks: false,
 };
-const GENERAL_DEFAULTS = { signature: '', companyName: '', companyContact: '', legalAddress: '', siteUrl: '', unsubscribeUrl: '', quoteUrl: '', testRecipients: '', fallbacks: {} as Record<string, string> };
+/** Signature proposée tant qu'aucune n'a été enregistrée dans la configuration. */
+export const DEFAULT_SIGNATURE = 'MisterDécennale — Assurance décennale\nwww.misterdecennale.fr';
+const GENERAL_DEFAULTS = { signature: DEFAULT_SIGNATURE, companyName: '', companyContact: '', legalAddress: '', siteUrl: '', unsubscribeUrl: '', quoteUrl: '', testRecipients: '', fallbacks: {} as Record<string, string> };
 
 export const mailSettingsSchema = z.object({
   /** Module désactivé par défaut : aucun envoi tant qu'il n'est pas activé explicitement. */
@@ -246,7 +248,7 @@ export const mailSettingsSchema = z.object({
     .catch(SENDING_DEFAULTS),
   general: z
     .object({
-      signature: z.string().max(5000).catch(''),
+      signature: z.string().max(5000).catch(DEFAULT_SIGNATURE),
       companyName: z.string().trim().max(200).catch(''),
       companyContact: z.string().max(1000).catch(''),
       legalAddress: z.string().max(1000).catch(''),
