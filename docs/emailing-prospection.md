@@ -32,7 +32,7 @@ Les fiches **entreprise de la veille** et **demande** affichent une carte « E-m
 ## Moteur d'envoi
 
 - **File persistante.** À l'activation, chaque destinataire autorisé reçoit une ligne `mail_messages` en statut `pending`. Les contacts communs à plusieurs listes ne reçoivent qu'un seul message.
-- **Tick.** `GET /api/emailing/tick`, protégé par `Authorization: Bearer $CRON_SECRET`. Il est planifié toutes les 10 minutes dans `vercel.json` (`schedules.emailing-tick`) et peut aussi être déclenché depuis le tableau de bord. Chaque tick traite une tranche dans la limite de temps de la fonction.
+- **Tick.** `GET /api/emailing/tick`, protégé par `Authorization: Bearer $CRON_SECRET`. Il est planifié toutes les 15 minutes dans `vercel.json` (`schedules.emailing-tick`) et peut aussi être déclenché depuis le tableau de bord. Chaque tick traite une tranche dans la limite de temps de la fonction.
 - **Quotas.**
   - Plafond quotidien et mensuel configurables (100 par jour et 3 000 par mois par défaut, comme le forfait gratuit de Resend).
   - Ils ne dépassent jamais le plafond déclaré du fournisseur.
